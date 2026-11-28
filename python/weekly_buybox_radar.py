@@ -40,6 +40,7 @@ def render_weekly_digest_markdown(report: dict[str, Any]) -> str:
         f"- **Mode:** {mode_badge}",
         f"- **Playbook:** {report['playbook']}",
         f"- **Matching Buy-Box Universe (`$0.00`):** {report['matching_count']} US private companies",
+        f"- **LMM Public-Filing Signals (`$0.00` `preview_market_records`):** {report.get('market_records_matching', 0)} primary records",
     ]
 
     if report["mode"] == "demo":
@@ -180,12 +181,18 @@ def run_weekly_buybox_radar(
             project_name=project_name,
             base_url=base_url,
         )
+        try:
+            mkt_preview = client.keyless_preview_market_records(state=(state or "OH").strip().upper())
+        except Exception:
+            mkt_preview = {}
         report: dict[str, Any] = {
             "status": "completed_demo",
             "mode": "demo",
             "playbook": demo_res["playbook"],
             "project_name": project_name or demo_res["playbook"],
             "matching_count": demo_res["matching_count"],
+            "market_records_matching": int(mkt_preview.get("total_matching") or mkt_preview.get("matching_count") or 0),
+            "market_records_by_type": mkt_preview.get("by_record_type") or {},
             "sample": demo_res["sample"],
             "candidates": [],
             "watch_days": watch_days,
@@ -205,6 +212,10 @@ def run_weekly_buybox_radar(
             api_key=client.api_key,
             base_url=client.base_url,
         )
+        try:
+            mkt_preview = client.preview_market_records(state=(state or "OH").strip().upper())
+        except Exception:
+            mkt_preview = {}
         diff_res = client.what_changed(days=watch_days, limit=50, project_id=project_id)
         diff_data = diff_res.get("data") or diff_res or {}
         watch_changes = (
@@ -220,6 +231,8 @@ def run_weekly_buybox_radar(
             "project_name": pe_res["project_name"],
             "project_board_url": pe_res.get("project_board_url"),
             "matching_count": pe_res["matching_count"],
+            "market_records_matching": int(mkt_preview.get("total_matching") or mkt_preview.get("matching_count") or 0),
+            "market_records_by_type": mkt_preview.get("by_record_type") or {},
             "blocklist_excluded_count": pe_res["blocklist_excluded_count"],
             "candidates": pe_res["candidates"],
             "watch_days": watch_days,

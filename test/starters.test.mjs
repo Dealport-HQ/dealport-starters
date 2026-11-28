@@ -26,6 +26,10 @@ import {
   signDealportWebhookPayload,
   verifyDealportSignature,
 } from '../starters/04-watch-webhook-slack-hubspot/index.mjs';
+import {
+  DEFAULT_SAMPLE_PARCELS_CSV,
+  runLlcParcelFilingsUnmasker,
+} from '../starters/05-llc-parcel-and-filings-unmasker/index.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -289,8 +293,54 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         return send(200, { status: 'ready', service: 'web', environment: 'test' });
       }
 
-      // Streamable HTTP MCP endpoint supporting both `tools/list` and keyless `tools/call` (`preview_companies`)
+      // Streamable HTTP MCP endpoint supporting `tools/list` and keyless `tools/call` (`preview_companies`, `preview_market_records`)
       if (url.pathname === '/api/mcp' && req.method === 'POST') {
+        if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'preview_market_records') {
+          const args = parsedBody?.params?.arguments || {};
+          const ssePayload = {
+            jsonrpc: '2.0',
+            id: parsedBody?.id ?? 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    total_matching: 152,
+                    total_matching_more: false,
+                    by_record_type: {
+                      contract: 46,
+                      manifest: 54,
+                      permit: 14,
+                      filing: 28,
+                      tax_document: 5,
+                      company_record: 4,
+                      company_document: 1,
+                    },
+                    sample: [
+                      {
+                        id: 'rec_con_oh_001',
+                        record_type: args.record_type || 'contract',
+                        subtype: 'federal_prime_contract',
+                        entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+                        city: 'Columbus',
+                        state: args.state || 'OH',
+                        filed_on: '2026-11-01',
+                        title: 'Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC (VA Medical Center)',
+                        amount_band_usd: '$500K-$2.5M',
+                        linked_company_id: UUID_BUCKEYE,
+                      },
+                    ],
+                    cost_usd: 0,
+                  }),
+                },
+              ],
+            },
+          };
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+          res.end(`event: message\ndata: ${JSON.stringify(ssePayload)}\n\n`);
+          return;
+        }
+
         if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'preview_companies') {
           const args = parsedBody?.params?.arguments || {};
           const ssePayload = {
@@ -332,10 +382,16 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
             tools: [
               { name: 'preview_companies' },
               { name: 'search_companies' },
+              { name: 'preview_market_records' },
+              { name: 'search_market_records' },
               { name: 'search_buildings' },
               { name: 'research_building_owners' },
               { name: 'lookup_property' },
               { name: 'resolve_llc_owner' },
+              { name: 'find_connection' },
+              { name: 'scan_followers' },
+              { name: 'create_project' },
+              { name: 'add_to_project' },
               { name: 'what_changed' },
             ],
           },
@@ -509,6 +565,164 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         ];
         const limit = Number(url.searchParams.get('limit') || 10);
         return send(200, { data: all.slice(0, limit), next_cursor: null });
+      }
+
+      if (url.pathname === '/api/v1/records' && req.method === 'GET') {
+        const isPreview = url.searchParams.get('preview') === '1';
+        const stateParam = url.searchParams.get('state') || 'OH';
+        const recType = url.searchParams.get('record_type') || 'contract';
+        if (isPreview) {
+          return send(200, {
+            total_matching: 152,
+            by_record_type: {
+              contract: 46,
+              manifest: 54,
+              permit: 14,
+              filing: 28,
+              tax_document: 5,
+            },
+            sample: [
+              {
+                id: 'rec_con_oh_001',
+                record_type: recType,
+                subtype: 'federal_prime_contract',
+                entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+                city: 'Columbus',
+                state: stateParam,
+                filed_on: '2026-11-01',
+                title: 'Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC',
+                amount_band_usd: '$500K-$2.5M',
+                linked_company_id: UUID_BUCKEYE,
+              },
+            ],
+            cost_usd: 0,
+            remaining_balance_usd: 4.9,
+          });
+        }
+
+        const limit = Number(url.searchParams.get('limit') || 5);
+        const allRecords = [
+          {
+            id: 'rec_con_oh_001',
+            kind: 'market_record',
+            record_type: recType,
+            subtype: 'federal_prime_contract',
+            company_id: UUID_BUCKEYE,
+            entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+            counterparty_name: 'Department of Veterans Affairs',
+            principal_name: null,
+            principal_role: null,
+            domain: 'buckeyeclimate.example.com',
+            street: '500 W Broad St',
+            city: 'Columbus',
+            state: stateParam,
+            zip: '43215',
+            amount_usd: 1_450_000,
+            filed_on: '2026-11-01',
+            title: 'Federal Chiller & Boiler Maintenance Contract 36C25027N0143',
+            source_url: 'https://www.usaspending.gov/award/CONT_AWD_36C25027N0143',
+            document_url: null,
+          },
+          {
+            id: 'rec_man_oh_002',
+            kind: 'market_record',
+            record_type: 'manifest',
+            subtype: 'import_bill_of_lading',
+            company_id: UUID_RIVERFRONT,
+            entity_name: 'DALLAS FLEX INDUSTRIAL PARTNERS LLC',
+            counterparty_name: 'Port of Cleveland',
+            principal_name: null,
+            principal_role: null,
+            domain: 'missowner.example.com',
+            street: '1400 Industrial Pkwy',
+            city: 'Cleveland',
+            state: stateParam,
+            zip: '44135',
+            amount_usd: 320_000,
+            filed_on: '2026-10-18',
+            title: 'Industrial Heat Exchanger Import Manifest #CLE-88912',
+            source_url: 'https://manifests.cbp-records.example.com/bol/CLE-88912',
+            document_url: null,
+          },
+          {
+            id: 'rec_fil_blk_003',
+            kind: 'market_record',
+            record_type: 'filing',
+            subtype: 'ucc_lien',
+            company_id: UUID_BLOCKED,
+            entity_name: 'Excluded Portfolio Corp',
+            domain: 'excluded-portfolio.example.com',
+            street: '100 Blocked Ave',
+            city: 'Toledo',
+            state: stateParam,
+            zip: '43604',
+            amount_usd: 900_000,
+            filed_on: '2026-10-05',
+            title: 'Equipment UCC-1 Financing Statement',
+            source_url: 'https://businesssearch.ohiosos.gov/ucc-blocked',
+            document_url: null,
+          },
+        ];
+        const sliced = allRecords.slice(0, limit);
+        return send(200, {
+          data: sliced,
+          next_cursor: null,
+          cost_usd: Number((sliced.length * 0.01).toFixed(2)),
+          remaining_balance_usd: 4.87,
+        });
+      }
+
+      if (url.pathname === '/api/v1/connections' && req.method === 'POST') {
+        const personName = String(parsedBody?.target?.person_name || '');
+        if (personName.includes('Elena Morales')) {
+          return send(200, {
+            data: {
+              found: true,
+              strength: 'strong',
+              intro_opener: 'Both worked with Ohio State Engineering Alumni Network and follow @midwest_ops.',
+              paths: [{ kind: 'shared_school', detail: 'Ohio State University' }],
+              cost_usd: 0.02,
+            },
+            cost_usd: 0.02,
+            remaining_balance_usd: 4.66,
+          });
+        }
+        return send(200, {
+          data: {
+            found: false,
+            strength: 'none',
+            intro_opener: '',
+            paths: [],
+            cost_usd: 0,
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.66,
+        });
+      }
+
+      if (url.pathname === '/api/v1/projects' && req.method === 'POST') {
+        return send(200, {
+          data: {
+            project_id: UUID_PROJECT,
+            name: parsedBody?.name || 'LMM Filings & Parcel Unmasker',
+            link: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+          },
+          cost_usd: 0,
+        });
+      }
+
+      if (url.pathname === `/api/v1/projects/${UUID_PROJECT}/records` && req.method === 'POST') {
+        return send(200, {
+          data: {
+            ok: true,
+            project_id: UUID_PROJECT,
+            companies_added: (parsedBody?.company_ids || []).length,
+            properties_added: (parsedBody?.property_keys || []).length,
+            people_added: (parsedBody?.people || []).length,
+            watch: Boolean(parsedBody?.watch),
+          },
+          cost_usd: 0,
+        });
       }
 
       if (url.pathname.startsWith('/api/v1/records/') && req.method === 'GET') {
@@ -773,7 +987,13 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
           owner_is_entity: true,
           care_of: 'C/O KOWALSKI MANAGEMENT',
           mailing_address: '500 W BROAD ST, COLUMBUS, OH 43215',
-          parcel_data: { year_built: 1994, building_sqft: 48000 },
+          parcel_data: {
+            year_built: 1994,
+            building_sqft: 48000,
+            assessed_value_usd: 2850000,
+            last_sale_price_usd: 3400000,
+            last_sale_date: '2021-06-15',
+          },
           sources: [{ url: 'https://auditor.county-records.example.com/parcel/010-555100', title: 'County Assessor Roll' }],
           cost_usd: 0.03,
           remaining_balance_usd: 4.77,
@@ -905,14 +1125,17 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(pkg.homepage, 'https://dealport.com/docs');
     assert.ok(pkg.dependencies.dealport.startsWith('^0.1.5'));
     assert.ok(pkg.scripts['starter:watch']);
+    assert.ok(pkg.scripts['starter:unmask']);
 
     const ciYml = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
     assert.match(ciYml, /npm test/);
     assert.match(ciYml, /python3 -m unittest/);
+    assert.match(ciYml, /05-llc-parcel-and-filings-unmasker/);
 
     const radarYml = readFileSync(join(REPO_ROOT, '.github/workflows/scheduled-buybox-radar.yml'), 'utf8');
     assert.match(radarYml, /workflow_dispatch:/);
     assert.match(radarYml, /# schedule:/);
+    assert.match(radarYml, /05_llc_parcel_unmasker\.py/);
     assert.match(radarYml, /weekly_buybox_radar\.py/);
 
     const hvac = loadPlaybook(join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/commercial-hvac.json'));
@@ -1535,7 +1758,138 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     );
     const parsedWeekly = JSON.parse(weeklyPy.stdout);
     assert.equal(parsedWeekly.status, 'completed');
+    assert.equal(parsedWeekly.market_records_matching, 152);
     assert.equal(parsedWeekly.watch_changes.length, 1);
+  });
+
+  it('executes Starter 5 (05-llc-parcel-and-filings-unmasker) in Node.js 20+ & Python 3.10+: keyless $0.00 preview_market_records, 50-state parcels, LLC unmasking, warm paths, Project sync & --max-spend-usd caps', async () => {
+    recordedRequests = [];
+    const emptyCfg = join(tempDir, 'starter05-no-creds');
+    const keylessEnv = { PATH: process.env.PATH, DP_API_URL: baseUrl, DP_CONFIG_DIR: emptyCfg };
+
+    // 1. Keyless $0.00 `--preview` in Node CLI and Python CLI (zero DP_API_KEY)
+    const { stdout: nodePrevOut } = await execFileAsync(
+      process.execPath,
+      [
+        join(REPO_ROOT, 'starters/05-llc-parcel-and-filings-unmasker/index.mjs'),
+        '--preview',
+        '--state',
+        'OH',
+        '--record-type',
+        'contract',
+        '--json',
+      ],
+      { env: keylessEnv }
+    );
+    const nodePreview = JSON.parse(nodePrevOut);
+    assert.equal(nodePreview.status, 'preview_only');
+    assert.equal(nodePreview.keyless, true);
+    assert.equal(nodePreview.spent_usd, 0);
+    assert.equal(nodePreview.signal_discovery.market_records_matching, 152);
+    assert.equal(nodePreview.signal_discovery.by_record_type.contract, 46);
+    assert.equal(nodePreview.signal_discovery.companies_matching, 4156);
+    assert.match(nodePreview.markdown, /Dealport Origination Brief/);
+
+    const { stdout: pyPrevOut } = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'python/05_llc_parcel_unmasker.py'), '--preview', '--state', 'OH', '--json'],
+      { env: keylessEnv }
+    );
+    const pyPreview = JSON.parse(pyPrevOut);
+    assert.equal(pyPreview.status, 'preview_only');
+    assert.equal(pyPreview.keyless, true);
+    assert.equal(pyPreview.spent_usd, 0);
+    assert.equal(pyPreview.signal_discovery.market_records_matching, 152);
+
+    // 2. Paid mode without --max-spend-usd must fail closed before making network requests
+    recordedRequests = [];
+    await assert.rejects(
+      () =>
+        runLlcParcelFilingsUnmasker({
+          apiKey: 'dp_test_05',
+          baseUrl,
+          state: 'OH',
+        }),
+      /Explicit --max-spend-usd <cap> is required/
+    );
+    assert.equal(recordedRequests.length, 0);
+
+    // 3. Full authenticated 3-step run (search_market_records + lookup_property + resolve_llc_owner + find_connection + create_project + add_to_project + annotate_companies)
+    const briefMdPath = join(tempDir, 'starter05-brief.md');
+    const briefJsonPath = join(tempDir, 'starter05-brief.json');
+    const fullRun = await runLlcParcelFilingsUnmasker({
+      apiKey: 'dp_test_05',
+      baseUrl,
+      state: 'OH',
+      recordType: 'contract',
+      limit: 3,
+      parcels: [{ address: '99999 Nonexistent Way', city: 'Columbus', state: 'OH' }],
+      findOwners: true,
+      projectName: 'Ohio LMM Contracts & Parcels',
+      maxSpendUsd: 0.85,
+      outMdPath: briefMdPath,
+      outJsonPath: briefJsonPath,
+    });
+
+    assert.equal(fullRun.status, 'completed');
+    assert.equal(fullRun.blocklist_excluded_count, 1, 'Blocklisted UCC filing entity must be skipped');
+    assert.equal(fullRun.parcels_resolved_count, 2, '2 parcel hits + 1 nonexistent miss ($0.00)');
+    assert.equal(fullRun.principals_unmasked_count, 1, 'Broad Street LLC hit ($0.09) + Dallas LLC miss ($0.00) + Riverfront owner miss ($0.00)');
+    assert.equal(fullRun.warm_connections_count, 1, 'Elena Morales warm alumni path ($0.02)');
+    assert.equal(fullRun.project.project_id, UUID_PROJECT);
+    assert.equal(fullRun.project.companies_added, 2);
+    assert.equal(fullRun.project.parcels_added, 2);
+    assert.ok(fullRun.project.annotations_saved >= 2);
+    // Spend: 0.03 (3 market records) + 0.06 (2 parcel hits, 1 miss) + 0.09 (1 LLC hit, 1 miss) + 0.00 (find_owner miss) + 0.02 (1 warm connection hit, 1 miss) = 0.20
+    assert.equal(fullRun.spent_usd, 0.2);
+
+    const savedBriefMd = readFileSync(briefMdPath, 'utf8');
+    assert.match(savedBriefMd, /Elena Morales/);
+    assert.match(savedBriefMd, /Assessed \$2,850,000/);
+    assert.match(savedBriefMd, /Ohio State Engineering Alumni/);
+    assert.equal(JSON.parse(readFileSync(briefJsonPath, 'utf8')).spent_usd, 0.2);
+    assert.ok(existsSync(DEFAULT_SAMPLE_PARCELS_CSV));
+
+    // 4. Tight `--max-spend-usd 0.08` halts cleanly before $0.09 LLC unmasking
+    const tightRun = await runLlcParcelFilingsUnmasker({
+      apiKey: 'dp_test_05',
+      baseUrl,
+      state: 'OH',
+      limit: 2,
+      maxSpendUsd: 0.08,
+    });
+    assert.equal(tightRun.budget_halted, true);
+    assert.ok(tightRun.spent_usd <= 0.08);
+    assert.equal(tightRun.principals_unmasked_count, 0);
+
+    // 5. Python CLI full authenticated Starter 05 run
+    const pyBriefMd = join(tempDir, 'py-starter05.md');
+    const { stdout: pyFullOut } = await execFileAsync('python3', [
+      join(REPO_ROOT, 'python/05_llc_parcel_unmasker.py'),
+      '--state',
+      'OH',
+      '--record-type',
+      'contract',
+      '--limit',
+      '3',
+      '--find-owners',
+      '--project',
+      'Python Ohio LMM Unmasker',
+      '--max-spend-usd',
+      '0.85',
+      '--out-md',
+      pyBriefMd,
+      '--api-key',
+      'dp_test_py_05',
+      '--base-url',
+      baseUrl,
+      '--json',
+    ]);
+    const pyFull = JSON.parse(pyFullOut);
+    assert.equal(pyFull.status, 'completed');
+    assert.equal(pyFull.principals_unmasked_count, 1);
+    assert.equal(pyFull.warm_connections_count, 1);
+    assert.equal(pyFull.spent_usd, 0.2);
   });
 
   it('enforces Dealport V4 vocabulary, zero retired terms, zero em-dashes, and zero real PII/secrets across all files', () => {

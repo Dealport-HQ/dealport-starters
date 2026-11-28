@@ -1,21 +1,24 @@
 # Dealport Python Multi-Agent Starter Suite (`python/`)
 
-Zero-dependency **Python 3.10+** origination agents and multi-agent tool adapters (**OpenAI**, **Anthropic**, **LangChain / LangGraph**, and **CrewAI**) for **[Dealport](https://dealport.com)** V4.
+Zero-dependency **Python 3.10+** origination agents and multi-agent tool adapters (**OpenAI**, **Anthropic**, **LangChain / LangGraph**, and **CrewAI**) for **[Dealport](https://dealport.com)** V4 (`v0.1.7`, **`47` MCP tools**).
 
-Every starter works **immediately with zero API key** via `--demo` (calling `preview_companies` for **`$0.00`** over Dealport's Streamable HTTP MCP endpoint `https://app.dealport.com/api/mcp`) and unlocks full cited `Record` evaluation, `Project` writeback, and verified owner resolution once `DP_API_KEY` is configured (**`$5.00` free starting balance** at **[app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys)**).
+Every starter works **right away with zero API key** via `--preview` / `--demo` (calling `preview_market_records` and `preview_companies` for **`$0.00`** over Dealport's Streamable HTTP MCP endpoint `https://app.dealport.com/api/mcp`) and unlocks full cited `Record` evaluation, 50-state parcel lookup, LLC principal unmasking, warm connection checks, and `Project` writeback once `DP_API_KEY` is configured (**`$5.00` free starting balance** at **[app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys)**).
 
 ---
 
 ## 10-Second Keyless Demo (`$0.00`, Zero API Key Required)
 
 ```bash
-# 1. Size an Ohio commercial HVAC buy-box live via Dealport MCP ($0.00)
+# 1. Starter 05: Size LMM primary filings, contracts, manifests, tax docs & permits live via MCP ($0.00)
+python3 python/05_llc_parcel_unmasker.py --preview --state OH
+
+# 2. Starter 01: Size an Ohio commercial HVAC buy-box live via Dealport MCP ($0.00)
 python3 python/pe_buybox_agent.py --demo --state OH --naics 238220
 
-# 2. Size New York CRE property operators & verify live CRE MCP tools ($0.00)
+# 3. Starter 02: Size New York CRE property operators & verify live CRE MCP tools ($0.00)
 python3 python/cre_maturity_radar.py --demo --state NY
 
-# 3. Inspect a territory CSV, 250-row batch plan, and USD quote ceiling ($0.00)
+# 4. Starter 03: Inspect a territory CSV, 250-row batch plan, and USD quote ceiling ($0.00)
 python3 python/crm_csv_enricher.py --demo --input starters/crm-csv-enricher/examples/sample-targets.csv
 ```
 
@@ -54,20 +57,30 @@ python3 python/crm_csv_enricher.py \
   --enrich-owners \
   --max-usd 1.00
 
-# 4. Weekly Buy-Box + 7-Day `what_changed` Digest (powers GitHub Actions cron)
+# 4. Weekly Buy-Box + LMM Filings + 7-Day `what_changed` Digest (powers GitHub Actions cron)
 python3 python/weekly_buybox_radar.py \
   --state OH \
   --project "Ohio Commercial HVAC" \
   --days 7 \
   --max-usd 0.30 \
   --out-md weekly-digest.md
+
+# 5. LLC, 50-State Parcel & LMM Filings Unmasker (search_market_records + lookup_property + resolve_llc_owner + find_connection)
+python3 python/05_llc_parcel_unmasker.py \
+  --state OH \
+  --record-type contract \
+  --parcels-csv starters/05-llc-parcel-and-filings-unmasker/examples/sample-filings-parcels.csv \
+  --limit 5 \
+  --project "Ohio LMM Contracts & Industrial Parcels" \
+  --max-spend-usd 0.85 \
+  --out-md unmasker-brief.md
 ```
 
 ---
 
 ## Multi-Agent Tool Adapters (`OpenAI`, `Anthropic`, `LangChain`, `CrewAI`)
 
-`python/multi_agent.py` wraps every tool call in `GuardedToolDispatcher`, enforcing workspace `list_blocklist` anti-collision checks (**`$0.00`**), opt-in `--unlock-owners` gating, and plain-USD `BudgetTracker` caps:
+`python/multi_agent.py` wraps every tool call in `GuardedToolDispatcher`, enforcing workspace `list_blocklist` anti-collision checks (**`$0.00`**), opt-in `--unlock-owners` gating (`find_owner`, `resolve_llc_owner`), and plain-USD `BudgetTracker` caps across company, LMM market-record (`preview_market_records`, `search_market_records`), 50-state parcel (`lookup_property`), and warm-path (`find_connection`) tools:
 
 ```python
 from python import (
@@ -92,7 +105,7 @@ claude_tools = build_anthropic_tools(unlock_owners=True)
 
 # LangChain / LangGraph StructuredTool-compatible map (.invoke(...) or .to_langchain())
 lc_tools = build_langchain_tools(client, budget=budget, blocklist=blocklist, unlock_owners=True)
-preview = lc_tools["preview_companies"].invoke({"state": "OH", "naics": ["238220"], "independent": True})
+filings_preview = lc_tools["preview_market_records"].invoke({"state": "OH", "record_type": "contract"})
 
 # CrewAI Agent-ready tool wrappers (.run(...))
 crew_tools = build_crewai_tools(client, budget=budget, blocklist=blocklist, unlock_owners=True)

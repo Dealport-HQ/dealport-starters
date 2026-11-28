@@ -17,12 +17,18 @@ OWNER_TOOLS = {"find_owner", "resolve_llc_owner"}
 
 ESTIMATED_MAX_TOOL_USD: dict[str, float] = {
     "preview_companies": 0.0,
+    "preview_market_records": 0.0,
     "list_blocklist": 0.0,
     "annotate_companies": 0.0,
     "what_changed": 0.0,
+    "create_project": 0.0,
+    "add_to_project": 0.0,
     "search_companies": 0.01,
+    "search_market_records": 0.01,
     "get_record": 0.01,
     "fetch_company_pages": 0.01,
+    "find_connection": 0.02,
+    "lookup_property": 0.03,
     "find_owner": 0.09,
     "resolve_llc_owner": 0.09,
 }
@@ -113,12 +119,87 @@ TOOL_SPECS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "preview_market_records",
+        "description": "Size and preview lower-middle-market public filings, contracts, manifests, tax documents, and permits for $0.00.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "state": {"type": "string"},
+                "record_type": {
+                    "type": "string",
+                    "enum": ["company_record", "filing", "manifest", "contract", "tax_document", "permit", "company_document"],
+                },
+                "subtype": {"type": "string"},
+                "q": {"type": "string"},
+                "min_amount_usd": {"type": "number"},
+                "has_principal": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "search_market_records",
+        "description": "Retrieve cited LMM filings, contracts, manifests, tax documents, and permits ($0.01/record, $0.00 30-day repeat).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "state": {"type": "string"},
+                "record_type": {"type": "string"},
+                "subtype": {"type": "string"},
+                "q": {"type": "string"},
+                "limit": {"type": "integer", "default": 5},
+            },
+        },
+    },
+    {
+        "name": "lookup_property",
+        "description": "50-state US property parcel lookup across 160M+ parcels returning deed owner LLC, APN, valuation, and sale history ($0.03 hit / $0.00 miss).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "address": {"type": "string"},
+                "city": {"type": "string"},
+                "state": {"type": "string"},
+                "zip": {"type": "string"},
+                "apn": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "find_connection",
+        "description": "Check direct follows, mutual social connections, and shared past employers/schools for a warm intro opener ($0.02 hit / $0.00 miss).",
+        "parameters": {
+            "type": "object",
+            "required": ["person_name"],
+            "properties": {
+                "person_name": {"type": "string"},
+                "company_name": {"type": "string"},
+                "company_domain": {"type": "string"},
+                "city": {"type": "string"},
+                "state": {"type": "string"},
+            },
+        },
+    },
+    {
         "name": "find_owner",
         "description": "Resolve verified human principal phone and email ($0.09 per verified hit, $0.00 on miss).",
         "parameters": {
             "type": "object",
             "required": ["company_id"],
             "properties": {"company_id": {"type": "string"}},
+        },
+    },
+    {
+        "name": "resolve_llc_owner",
+        "description": "Unmask a US LLC or holding entity to its human Managing Member or Principal from SOS filings ($0.09 verified hit / $0.00 miss).",
+        "parameters": {
+            "type": "object",
+            "required": ["llc_name"],
+            "properties": {
+                "llc_name": {"type": "string"},
+                "state": {"type": "string"},
+                "city": {"type": "string"},
+                "property_address": {"type": "string"},
+            },
         },
     },
 ]
@@ -212,7 +293,7 @@ class GuardedToolDispatcher:
                 }
 
         unit_est = ESTIMATED_MAX_TOOL_USD.get(name, 0.01)
-        if name == "search_companies":
+        if name in ("search_companies", "search_market_records"):
             est_cost = unit_est * max(1, int(args.get("limit") or 5))
         elif name == "fetch_company_pages":
             est_cost = unit_est * max(1, len(args.get("company_ids") or [1]))
@@ -229,6 +310,8 @@ class GuardedToolDispatcher:
 
         if name == "preview_companies":
             res = self.client.preview_companies(**args) if self.client.api_key else self.client.keyless_preview_companies(**args)
+        elif name == "preview_market_records":
+            res = self.client.preview_market_records(**args) if self.client.api_key else self.client.keyless_preview_market_records(**args)
         elif name == "list_blocklist":
             res = self.client.list_blocklist()
         elif name == "search_companies":
@@ -236,6 +319,12 @@ class GuardedToolDispatcher:
             for co in res.get("data", []) or []:
                 if isinstance(co, dict) and co.get("id"):
                     self.known_companies[str(co["id"])] = co
+        elif name == "search_market_records":
+            res = self.client.search_market_records(**args)
+        elif name == "lookup_property":
+            res = self.client.lookup_property(**args)
+        elif name == "find_connection":
+            res = self.client.find_connection(**args)
         elif name == "get_record":
             res = self.client.get_record(str(args["record_id"]))
         elif name == "fetch_company_pages":
@@ -258,6 +347,8 @@ class GuardedToolDispatcher:
             )
         elif name == "find_owner":
             res = self.client.find_owner(str(args["company_id"]))
+        elif name == "resolve_llc_owner":
+            res = self.client.resolve_llc_owner(**args)
         else:
             raise ValueError(f"Unsupported Dealport tool: {name}")
 
@@ -267,7 +358,7 @@ class GuardedToolDispatcher:
             actual_cost = float(res["cost_usd"])
         elif isinstance(data_field, dict) and isinstance(data_field.get("cost_usd"), (int, float)):
             actual_cost = float(data_field["cost_usd"])
-        elif name == "search_companies" and isinstance(data_field, list):
+        elif name in ("search_companies", "search_market_records") and isinstance(data_field, list):
             actual_cost = round(len(data_field) * 0.01, 4)
 
         self.budget.record(name, actual_cost, {"args": args})

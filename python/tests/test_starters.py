@@ -30,6 +30,7 @@ from python import (  # noqa: E402
     build_crewai_tools,
     build_langchain_tools,
     build_openai_tools,
+    run_llc_parcel_unmasker,
 )
 from python.cre_maturity_radar import run_cre_maturity_radar  # noqa: E402
 from python.crm_csv_enricher import MATCH_BATCH_SIZE, run_crm_csv_enricher  # noqa: E402
@@ -161,6 +162,93 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                     },
                 ]
                 self._send_json(200, {"data": rows[:limit], "next_cursor": None})
+                return
+
+            if parsed.path == "/api/v1/records":
+                if qs.get("preview") == "1":
+                    self._send_json(
+                        200,
+                        {
+                            "total_matching": 152,
+                            "by_record_type": {
+                                "contract": 46,
+                                "manifest": 54,
+                                "permit": 14,
+                                "filing": 28,
+                                "tax_document": 5,
+                            },
+                            "sample": [
+                                {
+                                    "id": "rec_con_oh_001",
+                                    "record_type": qs.get("record_type") or "contract",
+                                    "subtype": "federal_prime_contract",
+                                    "entity_name": "BUCKEYE CLIMATE CONTROL LLC",
+                                    "city": "Columbus",
+                                    "state": qs.get("state") or "OH",
+                                    "filed_on": "2026-11-01",
+                                    "title": "Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC",
+                                    "amount_band_usd": "$500K-$2.5M",
+                                    "linked_company_id": UUID_BUCKEYE,
+                                }
+                            ],
+                            "cost_usd": 0,
+                        },
+                    )
+                    return
+
+                limit = int(qs.get("limit") or 5)
+                all_recs = [
+                    {
+                        "id": "rec_con_oh_001",
+                        "record_type": qs.get("record_type") or "contract",
+                        "subtype": "federal_prime_contract",
+                        "company_id": UUID_BUCKEYE,
+                        "entity_name": "BUCKEYE CLIMATE CONTROL LLC",
+                        "domain": "buckeyeclimate.example.com",
+                        "street": "500 W Broad St",
+                        "city": "Columbus",
+                        "state": qs.get("state") or "OH",
+                        "zip": "43215",
+                        "amount_usd": 1450000,
+                        "filed_on": "2026-11-01",
+                        "title": "Federal Chiller Maintenance Contract 36C25027N0143",
+                        "source_url": "https://www.usaspending.gov/award/CONT_AWD_36C25027N0143",
+                    },
+                    {
+                        "id": "rec_man_oh_002",
+                        "record_type": "manifest",
+                        "subtype": "import_bill_of_lading",
+                        "company_id": UUID_RIVERFRONT,
+                        "entity_name": "DALLAS FLEX INDUSTRIAL PARTNERS LLC",
+                        "domain": "missowner.example.com",
+                        "street": "1400 Industrial Pkwy",
+                        "city": "Cleveland",
+                        "state": qs.get("state") or "OH",
+                        "zip": "44135",
+                        "amount_usd": 320000,
+                        "filed_on": "2026-10-18",
+                        "title": "Industrial Heat Exchanger Import Manifest #CLE-88912",
+                        "source_url": "https://manifests.cbp-records.example.com/bol/CLE-88912",
+                    },
+                    {
+                        "id": "rec_fil_blk_003",
+                        "record_type": "filing",
+                        "subtype": "ucc_lien",
+                        "company_id": UUID_BLOCKED,
+                        "entity_name": "Excluded Portfolio Corp",
+                        "domain": "excluded-portfolio.example.com",
+                        "street": "100 Blocked Ave",
+                        "city": "Toledo",
+                        "state": "OH",
+                        "zip": "43604",
+                        "amount_usd": 900000,
+                        "filed_on": "2026-10-05",
+                        "title": "Equipment UCC-1 Financing Statement",
+                        "source_url": "https://businesssearch.ohiosos.gov/ucc-blocked",
+                    },
+                ]
+                sliced = all_recs[:limit]
+                self._send_json(200, {"data": sliced, "cost_usd": round(len(sliced) * 0.01, 2)})
                 return
 
             if parsed.path.startswith("/api/v1/records/"):
@@ -406,10 +494,16 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                             "result": {
                                 "tools": [
                                     {"name": "preview_companies"},
+                                    {"name": "preview_market_records"},
+                                    {"name": "search_market_records"},
                                     {"name": "search_buildings"},
                                     {"name": "research_building_owners"},
                                     {"name": "lookup_property"},
                                     {"name": "resolve_llc_owner"},
+                                    {"name": "find_connection"},
+                                    {"name": "scan_followers"},
+                                    {"name": "create_project"},
+                                    {"name": "add_to_project"},
                                     {"name": "what_changed"},
                                 ]
                             },
@@ -417,7 +511,38 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                     )
                     return
                 if rpc_method == "tools/call":
+                    tool_name = ((body or {}).get("params") or {}).get("name")
                     args = ((body or {}).get("params") or {}).get("arguments") or {}
+                    if tool_name == "preview_market_records":
+                        mkt_json = json.dumps(
+                            {
+                                "total_matching": 152,
+                                "by_record_type": {
+                                    "contract": 46,
+                                    "manifest": 54,
+                                    "permit": 14,
+                                    "filing": 28,
+                                    "tax_document": 5,
+                                },
+                                "sample": [
+                                    {
+                                        "id": "rec_con_oh_001",
+                                        "record_type": args.get("record_type") or "contract",
+                                        "subtype": "federal_prime_contract",
+                                        "entity_name": "BUCKEYE CLIMATE CONTROL LLC",
+                                        "state": args.get("state") or "OH",
+                                        "filed_on": "2026-11-01",
+                                        "title": "Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC",
+                                        "amount_band_usd": "$500K-$2.5M",
+                                    }
+                                ],
+                                "cost_usd": 0,
+                            }
+                        )
+                        self._send_sse(
+                            {"jsonrpc": "2.0", "id": body.get("id", 1), "result": {"content": [{"type": "text", "text": mkt_json}]}}
+                        )
+                        return
                     text_json = json.dumps(
                         {
                             "matching_count": 4156,
@@ -537,6 +662,44 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
+            if parsed.path == "/api/v1/connections":
+                person_name = str(((body or {}).get("target") or {}).get("person_name") or "")
+                if "Elena Morales" in person_name:
+                    self._send_json(
+                        200,
+                        {
+                            "data": {
+                                "found": True,
+                                "strength": "strong",
+                                "intro_opener": "Shared Ohio State Engineering Alumni connection.",
+                                "paths": [{"kind": "shared_school"}],
+                                "cost_usd": 0.02,
+                            },
+                            "cost_usd": 0.02,
+                        },
+                    )
+                    return
+                self._send_json(200, {"data": {"found": False, "strength": "none", "paths": [], "cost_usd": 0}, "cost_usd": 0})
+                return
+
+            if parsed.path == "/api/v1/projects":
+                self._send_json(
+                    200,
+                    {
+                        "data": {
+                            "project_id": UUID_PROJECT,
+                            "name": (body or {}).get("name") or "LMM Filings & Parcel Unmasker",
+                            "link": f"https://app.dealport.com/projects/{UUID_PROJECT}",
+                        },
+                        "cost_usd": 0,
+                    },
+                )
+                return
+
+            if parsed.path == f"/api/v1/projects/{UUID_PROJECT}/records":
+                self._send_json(200, {"data": {"ok": True, "project_id": UUID_PROJECT}, "cost_usd": 0})
+                return
+
             if parsed.path == "/api/v1/properties/lookup":
                 addr = str((body or {}).get("address") or "")
                 if "nonexistent" in addr.lower():
@@ -547,12 +710,17 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                     {
                         "found": True,
                         "parcel_key": f"parcel:{addr[:8]}",
+                        "apn": "010-555100",
                         "address": addr,
                         "city": (body or {}).get("city") or "Columbus",
                         "state": (body or {}).get("state") or "OH",
                         "owner_name": "DALLAS FLEX INDUSTRIAL PARTNERS LLC" if "1400" in addr else "BROAD STREET LOGISTICS LLC",
                         "owner_is_entity": True,
-                        "parcel_data": {"building_sqft": 48000},
+                        "parcel_data": {
+                            "building_sqft": 48000,
+                            "assessed_value_usd": 2850000,
+                            "last_sale_price_usd": 3400000,
+                        },
                         "sources": [{"url": "https://auditor.county-records.example.com/parcel/100", "title": "County Roll"}],
                         "cost_usd": 0.03,
                         "record_url": "https://app.dealport.com/properties/lookup",
@@ -848,9 +1016,78 @@ class DealportPythonStartersTest(unittest.TestCase):
                 os.environ["GITHUB_STEP_SUMMARY"] = old_sum
 
         self.assertEqual(wk["status"], "completed")
+        self.assertEqual(wk["market_records_matching"], 152)
         self.assertEqual(len(wk["watch_changes"]), 1)
         self.assertIn("Statutory President updated", summary_file.read_text(encoding="utf-8"))
         self.assertEqual(len(self.state.slack_payloads), 2)
+
+    def test_04_starter_05_llc_parcel_and_filings_unmasker(self) -> None:
+        """Verifies Starter 05 keyless $0.00 MCP preview, --max-spend-usd guardrails, 50-state parcel + LLC unmasking, warm paths, and Project writeback."""
+        empty_cfg = str(Path(self.temp_dir.name) / "no-creds-05")
+        clean_env = {"PATH": "/usr/bin:/bin", "DP_API_URL": self.base_url, "DP_CONFIG_DIR": empty_cfg}
+
+        prev_proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "python" / "05_llc_parcel_unmasker.py"), "--preview", "--state", "OH", "--json"],
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        prev = json.loads(prev_proc.stdout)
+        self.assertEqual(prev["status"], "preview_only")
+        self.assertTrue(prev["keyless"])
+        self.assertEqual(prev["spent_usd"], 0.0)
+        self.assertEqual(prev["signal_discovery"]["market_records_matching"], 152)
+        self.assertEqual(prev["signal_discovery"]["by_record_type"]["contract"], 46)
+
+        with self.assertRaises(ValueError):
+            run_llc_parcel_unmasker(state="OH", api_key="dp_test", base_url=self.base_url)
+
+        brief_md = Path(self.temp_dir.name) / "unmasker-brief.md"
+        brief_json = Path(self.temp_dir.name) / "unmasker-brief.json"
+        full = run_llc_parcel_unmasker(
+            state="OH",
+            record_type="contract",
+            limit=3,
+            addresses=["99999 Nonexistent Way"],
+            find_owners=True,
+            project_name="Ohio LMM Contracts & Parcels",
+            max_spend_usd=0.85,
+            out_md_path=brief_md,
+            out_json_path=brief_json,
+            api_key="dp_test",
+            base_url=self.base_url,
+        )
+        self.assertEqual(full["status"], "completed")
+        self.assertEqual(full["blocklist_excluded_count"], 1)
+        self.assertEqual(full["parcels_resolved_count"], 2)
+        self.assertEqual(full["principals_unmasked_count"], 1)
+        self.assertEqual(full["warm_connections_count"], 1)
+        self.assertEqual(full["project"]["project_id"], UUID_PROJECT)
+        self.assertAlmostEqual(full["spent_usd"], 0.20, places=4)
+        self.assertIn("Elena Morales", brief_md.read_text(encoding="utf-8"))
+
+        tight = run_llc_parcel_unmasker(
+            state="OH",
+            limit=2,
+            max_spend_usd=0.08,
+            api_key="dp_test",
+            base_url=self.base_url,
+        )
+        self.assertTrue(tight["budget_halted"])
+        self.assertLessEqual(tight["spent_usd"], 0.08)
+
+        # Multi-agent GuardedToolDispatcher tools for v0.1.7 market records, parcels & warm connections
+        client = DealportMiniClient(api_key="dp_test", base_url=self.base_url)
+        bl = BlocklistIndex(client.list_blocklist())
+        lc_tools = build_langchain_tools(client, budget=BudgetTracker(0.50), blocklist=bl, unlock_owners=True)
+        self.assertEqual(lc_tools["preview_market_records"].invoke({"state": "OH"})["total_matching"], 152)
+        self.assertTrue(lc_tools["lookup_property"].invoke({"address": "500 W Broad St", "state": "OH"})["found"])
+        self.assertTrue(lc_tools["find_connection"].invoke({"person_name": "Elena Morales"})["data"]["found"])
+        self.assertEqual(
+            lc_tools["resolve_llc_owner"].invoke({"llc_name": "BROAD STREET LOGISTICS LLC", "state": "OH"})["email"],
+            "emorales@broadstreet.example.com",
+        )
 
 
 if __name__ == "__main__":

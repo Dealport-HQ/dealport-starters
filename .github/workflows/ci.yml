@@ -39,5 +39,12 @@ jobs:
       - name: Run Python multi-agent E2E suite
         run: python3 -m unittest -v
 
+      - name: Verify live keyless Starter 05 LMM filings preview ($0.00)
+        run: |
+          node starters/05-llc-parcel-and-filings-unmasker/index.mjs --preview --state OH --json > /tmp/starter05-node.json
+          python3 -c 'import json; d = json.load(open("/tmp/starter05-node.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["signal_discovery"]["market_records_matching"] > 0'
+          python3 python/05_llc_parcel_unmasker.py --preview --state OH --json > /tmp/starter05-py.json
+          python3 -c 'import json; d = json.load(open("/tmp/starter05-py.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["signal_discovery"]["market_records_matching"] > 0'
+
       - name: Check formatting & whitespace
         run: git diff --check

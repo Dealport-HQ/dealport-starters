@@ -5,6 +5,10 @@ Zero external runtime dependencies (Python 3.10+ standard library), with built-i
 adapters for OpenAI, Anthropic, LangChain / LangGraph, and CrewAI.
 """
 
+from .llc_parcel_unmasker import (
+    render_unmasker_brief_markdown,
+    run_llc_parcel_unmasker,
+)
 from .multi_agent import (
     GuardedToolDispatcher,
     build_anthropic_tools,
@@ -37,6 +41,8 @@ __all__ = [
     "build_openai_tools",
     "format_usd",
     "normalize_domain",
+    "render_unmasker_brief_markdown",
     "resolve_credentials",
+    "run_llc_parcel_unmasker",
     "run_multi_agent_buybox_pipeline",
 ]

@@ -1,0 +1,4 @@
+address,city,state,zip,llc_name,record_note
+500 W Broad St,Columbus,OH,43215,BROAD STREET LOGISTICS LLC,Federal logistics contract + county industrial parcel
+1400 Industrial Pkwy,Cleveland,OH,44135,DALLAS FLEX INDUSTRIAL PARTNERS LLC,EPA manifest + flex warehouse parcel
+99999 Nonexistent Way,Columbus,OH,43299,,Unmatched parcel verification row ($0.00 on miss)

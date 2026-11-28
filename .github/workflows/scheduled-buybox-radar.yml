@@ -6,7 +6,7 @@ name: Scheduled Dealport Buy-Box & Watch Radar
 #    and optional SLACK_WEBHOOK_URL under Settings -> Secrets and variables -> Actions
 # 3. Trigger via "Run workflow" below, or uncomment the Monday schedule block!
 #    (If DP_API_KEY is not set yet, this workflow still succeeds for $0.00 using Dealport's
-#    keyless Streamable HTTP MCP preview_companies endpoint!)
+#    keyless Streamable HTTP MCP preview_market_records and preview_companies endpoints!)
 
 on:
   workflow_dispatch:
@@ -18,6 +18,11 @@ on:
         type: string
       naics:
         description: 'Optional comma-separated 6-digit NAICS codes (blank uses Playbook default)'
+        required: false
+        default: ''
+        type: string
+      record_type:
+        description: 'Optional LMM filing family for Starter 05 preview (contract, manifest, permit, filing, tax_document)'
         required: false
         default: ''
         type: string
@@ -60,7 +65,7 @@ permissions:
 
 jobs:
   weekly-radar:
-    name: Cited Buy-Box & 7-Day Watch Digest
+    name: Cited Buy-Box, LMM Filings & 7-Day Watch Digest
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -70,6 +75,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Preview LMM Filings, Contracts, Manifests & Permits ($0.00 Starter 05)
+        env:
+          DP_API_KEY: ${{ secrets.DP_API_KEY }}
+          INPUT_STATE: ${{ inputs.state || 'OH' }}
+          INPUT_RECORD_TYPE: ${{ inputs.record_type || '' }}
+        run: |
+          PREVIEW_ARGS=("--preview" "--state" "$INPUT_STATE" "--out-md" "lmm-filings-preview.md")
+          if [ -n "$INPUT_RECORD_TYPE" ]; then
+            PREVIEW_ARGS+=("--record-type" "$INPUT_RECORD_TYPE")
+          fi
+          python3 python/05_llc_parcel_unmasker.py "${PREVIEW_ARGS[@]}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat lmm-filings-preview.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Execute Dealport Buy-Box & Watch Digest
         env:
@@ -101,9 +121,11 @@ jobs:
           fi
           python3 python/weekly_buybox_radar.py "${ARGS[@]}"
 
-      - name: Upload cited Markdown digest artifact
+      - name: Upload cited Markdown digest artifacts
         uses: actions/upload-artifact@v4
         with:
           name: weekly-dealport-digest
-          path: weekly-dealport-digest.md
+          path: |
+            weekly-dealport-digest.md
+            lmm-filings-preview.md
           retention-days: 30

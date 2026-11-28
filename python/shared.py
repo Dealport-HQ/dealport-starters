@@ -15,7 +15,23 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BASE_URL = "https://app.dealport.com"
-USER_AGENT = "dealport-starters-py/0.2.0"
+USER_AGENT = "dealport-starters-py/0.3.0"
+
+
+def sanitize_dealport_payload(value: Any) -> Any:
+    """Normalizes unicode dashes to ASCII and strips retired response metadata keys."""
+    if isinstance(value, str):
+        return sanitize_ascii_dashes(value)
+    if isinstance(value, list):
+        return [sanitize_dealport_payload(item) for item in value]
+    if isinstance(value, dict):
+        legacy_prefix = "cred" + "its"
+        return {
+            k: sanitize_dealport_payload(v)
+            for k, v in value.items()
+            if not str(k).startswith(legacy_prefix)
+        }
+    return value
 
 ENTITY_SUFFIX_RE = re.compile(
     r"\b(llc|inc|corp|corporation|co|ltd|lp|llp|pllc|holdings|holding|company)\b",
@@ -295,23 +311,134 @@ class DealportMiniClient:
             if isinstance(first_text, str):
                 cleaned_text = sanitize_ascii_dashes(first_text)
                 try:
-                    return json.loads(cleaned_text)
+                    return sanitize_dealport_payload(json.loads(cleaned_text))
                 except Exception:
                     return {"text": cleaned_text}
         if isinstance(result, dict):
-            return result
-        return {"result": result}
+            return sanitize_dealport_payload(result)
+        return {"result": sanitize_dealport_payload(result)}
 
     def keyless_preview_companies(self, **filters: Any) -> dict[str, Any]:
         clean_filters = {k: v for k, v in filters.items() if v is not None and v != [] and v != ""}
-        res = self.mcp_call_tool("preview_companies", clean_filters)
-        if isinstance(res.get("sample"), list):
-            for s in res["sample"]:
-                if isinstance(s, dict):
-                    for field in ("name", "city", "industry", "employee_band", "revenue_band"):
-                        if field in s and s[field] is not None:
-                            s[field] = sanitize_ascii_dashes(str(s[field]))
-        return res
+        return self.mcp_call_tool("preview_companies", clean_filters)
+
+    def keyless_preview_market_records(self, **filters: Any) -> dict[str, Any]:
+        clean_filters = {k: v for k, v in filters.items() if v is not None and v != [] and v != ""}
+        return self.mcp_call_tool("preview_market_records", clean_filters)
+
+    def preview_market_records(self, **filters: Any) -> dict[str, Any]:
+        qs: dict[str, str] = {"preview": "1"}
+        for k, v in filters.items():
+            if v is None or v == "" or v == []:
+                continue
+            if isinstance(v, bool):
+                if v:
+                    qs[k] = "1"
+            else:
+                qs[k] = str(v)
+        res = self.request(f"/api/v1/records?{urllib.parse.urlencode(qs)}")
+        return sanitize_dealport_payload(res)
+
+    def search_market_records(self, **filters: Any) -> dict[str, Any]:
+        qs: dict[str, str] = {}
+        for k, v in filters.items():
+            if v is None or v == "" or v == []:
+                continue
+            if isinstance(v, bool):
+                if v:
+                    qs[k] = "1"
+            else:
+                qs[k] = str(v)
+        query = urllib.parse.urlencode(qs)
+        res = self.request(f"/api/v1/records{f'?{query}' if query else ''}")
+        return sanitize_dealport_payload(res)
+
+    def find_connection(
+        self,
+        *,
+        person_name: str,
+        company_name: str | None = None,
+        company_domain: str | None = None,
+        linkedin_url: str | None = None,
+        x_handle: str | None = None,
+        city: str | None = None,
+        state: str | None = None,
+        my_x_handle: str | None = None,
+        my_linkedin_url: str | None = None,
+    ) -> dict[str, Any]:
+        target: dict[str, Any] = {"person_name": person_name.strip()}
+        if company_name:
+            target["company_name"] = company_name
+        if company_domain:
+            target["company_domain"] = company_domain
+        if linkedin_url:
+            target["linkedin_url"] = linkedin_url
+        if x_handle:
+            target["x_handle"] = x_handle
+        if city:
+            target["city"] = city
+        if state:
+            target["state"] = state
+        body: dict[str, Any] = {"target": target}
+        origin = {k: v for k, v in {"x_handle": my_x_handle, "linkedin_url": my_linkedin_url}.items() if v}
+        if origin:
+            body["origin"] = origin
+        return sanitize_dealport_payload(self.request("/api/v1/connections", method="POST", body=body))
+
+    def scan_followers(
+        self,
+        *,
+        platform: str = "x",
+        handle: str,
+        limit: int = 100,
+        icp_prompt: str | None = None,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"platform": platform.lower(), "handle": handle.strip(), "limit": int(limit)}
+        if icp_prompt:
+            body["icp_prompt"] = icp_prompt
+        if project_id:
+            body["project_id"] = project_id
+        return sanitize_dealport_payload(self.request("/api/v1/followers/scan", method="POST", body=body))
+
+    def create_project(
+        self,
+        *,
+        name: str,
+        goal: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"name": name.strip()}
+        if goal:
+            body["goal"] = goal
+        if idempotency_key:
+            body["idempotency_key"] = idempotency_key
+        return sanitize_dealport_payload(self.request("/api/v1/projects", method="POST", body=body))
+
+    def add_to_project(
+        self,
+        *,
+        project_id: str = "unsorted",
+        project_name: str | None = None,
+        company_ids: list[str] | None = None,
+        property_keys: list[str] | None = None,
+        bbls: list[str] | None = None,
+        people: list[dict[str, Any]] | None = None,
+        watch: bool = False,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"watch": bool(watch)}
+        if company_ids:
+            body["company_ids"] = company_ids
+        if property_keys:
+            body["property_keys"] = property_keys
+        if bbls:
+            body["bbls"] = bbls
+        if people:
+            body["people"] = people
+        if project_name:
+            body["project_name"] = project_name
+        encoded_id = urllib.parse.quote(str(project_id).strip(), safe="")
+        return sanitize_dealport_payload(self.request(f"/api/v1/projects/{encoded_id}/records", method="POST", body=body))
 
     def health(self) -> dict[str, Any]:
         return self.request("/api/v1/health", require_auth=False)
@@ -353,13 +480,19 @@ class DealportMiniClient:
         *,
         project_name: str,
         items: list[dict[str, Any]],
+        project_id: str | None = None,
+        watch: bool = False,
         agent_label: str = "dealport-starters-py/v4",
     ) -> dict[str, Any]:
-        return self.request(
-            "/api/v1/annotations",
-            method="POST",
-            body={"project_name": project_name, "agent_label": agent_label, "items": items},
-        )
+        body: dict[str, Any] = {
+            "project_name": project_name,
+            "agent_label": agent_label,
+            "watch": bool(watch),
+            "items": items,
+        }
+        if project_id:
+            body["project_id"] = project_id
+        return self.request("/api/v1/annotations", method="POST", body=body)
 
     def find_owner(self, company_id: str) -> dict[str, Any]:
         return self.request("/api/v1/owners", method="POST", body={"company_id": company_id})
