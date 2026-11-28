@@ -249,3 +249,19 @@ export async function addToProjectCompat(client, input = {}) {
   });
   return sanitizeDealportPayload(res);
 }
+
+/**
+ * Opens a cited company (`UUID`), NYC building (`BBL`), or `rec_*` market record (`$0.01`, `$0.00` 30-day repeat),
+ * with optional `$0.00` point-scoped physical facility & environmental screening (`includeSite: true`).
+ */
+export async function getRecordCompat(client, recordId, { includeSite = false } = {}) {
+  const id = String(recordId || '').trim();
+  if (!id) throw new Error('recordId is required');
+  if (typeof client.getRecord === 'function') {
+    const res = await client.getRecord(id, includeSite ? { includeSite: true } : undefined);
+    return sanitizeDealportPayload(res);
+  }
+  const suffix = includeSite ? '?include_site=1' : '';
+  const res = await client.request(`/api/v1/records/${encodeURIComponent(id)}${suffix}`);
+  return sanitizeDealportPayload(res);
+}

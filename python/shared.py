@@ -465,8 +465,9 @@ class DealportMiniClient:
         query = urllib.parse.urlencode(qs)
         return self.request(f"/api/v1/companies{f'?{query}' if query else ''}")
 
-    def get_record(self, record_id: str) -> dict[str, Any]:
-        return self.request(f"/api/v1/records/{urllib.parse.quote(str(record_id), safe='')}")
+    def get_record(self, record_id: str, *, include_site: bool = False) -> dict[str, Any]:
+        suffix = "?include_site=1" if include_site else ""
+        return self.request(f"/api/v1/records/{urllib.parse.quote(str(record_id), safe='')}{suffix}")
 
     def fetch_company_pages(self, company_ids: list[str], paths: list[str] | None = None) -> dict[str, Any]:
         return self.request(
