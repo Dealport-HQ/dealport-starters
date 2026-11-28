@@ -1,0 +1,44 @@
+{
+  "name": "dealport-starters",
+  "version": "0.1.5",
+  "type": "module",
+  "description": "Official Dealport V4 origination starter kits: PE & search fund buy-box agent, CRE loan-maturity & 50-state parcel owner radar, and zero-waste CRM CSV matcher & cited enricher.",
+  "license": "MIT",
+  "author": "Dealport <support@dealport.com>",
+  "homepage": "https://dealport.com/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dealport-HQ/dealport-starters.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Dealport-HQ/dealport-starters/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dealport": "^0.1.5"
+  },
+  "keywords": [
+    "dealport",
+    "origination",
+    "private-equity",
+    "search-fund",
+    "m-and-a",
+    "commercial-real-estate",
+    "smb",
+    "crm-enrichment",
+    "mcp",
+    "ai-agents",
+    "openai",
+    "anthropic",
+    "vercel-ai-sdk"
+  ],
+  "scripts": {
+    "starter:pe": "node starters/pe-buybox-agent/index.mjs",
+    "starter:cre": "node starters/cre-loan-maturity-radar/index.mjs",
+    "starter:csv": "node starters/crm-csv-enricher/index.mjs",
+    "smoke:live": "node scripts/smoke-live.mjs",
+    "test": "node --test test/starters.test.mjs"
+  }
+}

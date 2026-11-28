@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "dealport": {
+      "url": "https://app.dealport.com/api/mcp"
+    }
+  }
+}

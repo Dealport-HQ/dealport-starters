@@ -1,0 +1,44 @@
+{
+  "id": "commercial-hvac-v4",
+  "name": "Commercial HVAC & Mechanical Services Buy-Box",
+  "purpose": "Acquire independent commercial HVAC, refrigeration, and mechanical service contractors with recurring preventative maintenance contracts and primary public-filing evidence.",
+  "default_filters": {
+    "state": "OH",
+    "naics": ["238220"],
+    "min_employees": 15,
+    "max_employees": 150,
+    "min_revenue": 2500000,
+    "max_revenue": 35000000,
+    "independent": true
+  },
+  "verdict_thresholds": {
+    "priority": 80,
+    "qualified": 65,
+    "watch": 45
+  },
+  "weights": {
+    "independence": 20,
+    "employee_band": 20,
+    "revenue_band": 20,
+    "citation_basis": 20,
+    "website_fit": 20
+  },
+  "positive_keywords": [
+    "commercial",
+    "industrial",
+    "preventative maintenance",
+    "service agreement",
+    "chiller",
+    "boiler",
+    "rooftop unit",
+    "mechanical contractor",
+    "24/7 emergency",
+    "licensed"
+  ],
+  "negative_keywords": [
+    "residential only",
+    "new home construction only",
+    "franchise opportunity",
+    "subsidiary of"
+  ]
+}

@@ -1,0 +1,4 @@
+address,city,state,zip,notes
+500 West Broad Street,Columbus,OH,43215,Industrial distribution warehouse
+1400 Commerce Parkway,Dallas,TX,75201,Multi-tenant flex industrial park
+9999 Nonexistent Parcel Road,Austin,TX,78701,Simulated county miss ($0.00)

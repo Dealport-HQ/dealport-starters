@@ -1,0 +1,1255 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { parseCsvRecords } from '../shared/csv.mjs';
+import {
+  buildAgentTooling,
+  loadPlaybook,
+  runPeBuyboxAgent,
+} from '../starters/pe-buybox-agent/index.mjs';
+import { runCreLoanMaturityRadar } from '../starters/cre-loan-maturity-radar/index.mjs';
+import { MATCH_BATCH_SIZE, runCrmCsvEnricher } from '../starters/crm-csv-enricher/index.mjs';
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const UUID_BUCKEYE = '11111111-2222-3333-4444-555555555555';
+const UUID_RIVERFRONT = '22222222-3333-4444-5555-666666666666';
+const UUID_BLOCKED = '33333333-4444-5555-6666-777777777777';
+const UUID_GREATLAKES = '44444444-5555-6666-7777-888888888888';
+const UUID_PROJECT = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
+  let server;
+  let baseUrl;
+  let tempDir;
+  let recordedRequests = [];
+  let slackPayloads = [];
+  let openaiTurn = 0;
+  let anthropicTurn = 0;
+
+  before(async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'dealport-starters-test-'));
+
+    server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString('utf8');
+      let parsedBody = null;
+      if (rawBody) {
+        try {
+          parsedBody = JSON.parse(rawBody);
+        } catch {
+          parsedBody = rawBody;
+        }
+      }
+
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const send = (status, payload) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+      };
+
+      // Mock Slack incoming webhook receiver
+      if (url.pathname === '/__slack_webhook' && req.method === 'POST') {
+        slackPayloads.push(parsedBody);
+        return send(200, { ok: true });
+      }
+
+      // Mock OpenAI Chat Completions endpoint for autonomous `dealport/tools` loop
+      if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
+        openaiTurn += 1;
+        if (openaiTurn === 1) {
+          return send(200, {
+            id: 'chatcmpl_1',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'call_search',
+                      type: 'function',
+                      function: {
+                        name: 'search_companies',
+                        arguments: JSON.stringify({ state: 'OH', naics: ['238220'], independent: true, limit: 3 }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        if (openaiTurn === 2) {
+          return send(200, {
+            id: 'chatcmpl_2',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'call_rec_blocked',
+                      type: 'function',
+                      function: {
+                        name: 'get_record',
+                        arguments: JSON.stringify({ record_id: UUID_BLOCKED }),
+                      },
+                    },
+                    {
+                      id: 'call_rec_good',
+                      type: 'function',
+                      function: {
+                        name: 'get_record',
+                        arguments: JSON.stringify({ record_id: UUID_BUCKEYE }),
+                      },
+                    },
+                    {
+                      id: 'call_pages_good',
+                      type: 'function',
+                      function: {
+                        name: 'fetch_company_pages',
+                        arguments: JSON.stringify({ company_ids: [UUID_BUCKEYE], paths: ['/', '/about'] }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        if (openaiTurn === 3) {
+          const hasOwnerTool = (parsedBody?.tools || []).some((t) => t.function?.name === 'find_owner');
+          const toolCalls = [
+            {
+              id: 'call_annotate',
+              type: 'function',
+              function: {
+                name: 'annotate_companies',
+                arguments: JSON.stringify({
+                  company_id: UUID_BUCKEYE,
+                  project_name: 'Ohio HVAC LLM Run',
+                  score: 94,
+                  verdict: 'priority',
+                  rationale: 'Commercial HVAC contractor with $6.2M [basis: filed]. Sources: https://businesssearch.ohiosos.gov/example',
+                }),
+              },
+            },
+          ];
+          if (hasOwnerTool) {
+            toolCalls.push({
+              id: 'call_owner',
+              type: 'function',
+              function: {
+                name: 'find_owner',
+                arguments: JSON.stringify({ company_id: UUID_BUCKEYE }),
+              },
+            });
+          }
+          return send(200, {
+            id: 'chatcmpl_3',
+            choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: toolCalls } }],
+          });
+        }
+        return send(200, {
+          id: 'chatcmpl_4',
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({
+                  summary: 'Evaluated Ohio HVAC buy-box with primary filing citations.',
+                  candidates: [
+                    {
+                      company_id: UUID_BUCKEYE,
+                      name: 'Buckeye Climate Control LLC',
+                      score: 94,
+                      verdict: 'priority',
+                      rationale: 'Commercial HVAC contractor with $6.2M [basis: filed].',
+                      citations: ['https://businesssearch.ohiosos.gov/example'],
+                      owner: { name: 'Martin Kowalski', email: 'mkowalski@buckeyeclimate.example.com' },
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        });
+      }
+
+      // Mock Anthropic Messages endpoint for autonomous `dealport/tools` loop
+      if (url.pathname === '/v1/messages' && req.method === 'POST') {
+        anthropicTurn += 1;
+        if (anthropicTurn === 1) {
+          return send(200, {
+            id: 'msg_1',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_1',
+                name: 'search_companies',
+                input: { state: 'TX', naics: ['561720'], independent: true, limit: 2 },
+              },
+            ],
+          });
+        }
+        if (anthropicTurn === 2) {
+          return send(200, {
+            id: 'msg_2',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_2',
+                name: 'annotate_companies',
+                input: {
+                  company_id: UUID_BUCKEYE,
+                  project_name: 'Texas B2B Anthropic Run',
+                  score: 88,
+                  verdict: 'priority',
+                  rationale: 'Recurring commercial facility maintenance [basis: filed].',
+                },
+              },
+            ],
+          });
+        }
+        return send(200, {
+          id: 'msg_3',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: 'Completed Anthropic tool loop.',
+                candidates: [
+                  {
+                    company_id: UUID_BUCKEYE,
+                    name: 'Buckeye Climate Control LLC',
+                    score: 88,
+                    verdict: 'priority',
+                    rationale: 'Recurring commercial facility maintenance [basis: filed].',
+                    citations: ['https://businesssearch.ohiosos.gov/example'],
+                    owner: null,
+                  },
+                ],
+              }),
+            },
+          ],
+        });
+      }
+
+      recordedRequests.push({
+        method: req.method,
+        pathname: url.pathname,
+        query: Object.fromEntries(url.searchParams.entries()),
+        auth: req.headers.authorization || null,
+        body: parsedBody,
+      });
+
+      if (url.pathname === '/api/v1/health' && req.method === 'GET') {
+        return send(200, { status: 'ready', service: 'web', environment: 'test' });
+      }
+
+      if (url.pathname === '/api/mcp' && req.method === 'POST') {
+        return send(200, {
+          jsonrpc: '2.0',
+          id: parsedBody?.id ?? 1,
+          result: {
+            tools: [{ name: 'preview_companies' }, { name: 'search_companies' }],
+          },
+        });
+      }
+
+      const auth = req.headers.authorization || '';
+      if (!auth.startsWith('Bearer dp_')) {
+        return send(401, { error: 'unauthorized', message: 'Send an active API key as Authorization: Bearer dp_...' });
+      }
+      if (auth === 'Bearer dp_depleted_test') {
+        return send(402, {
+          error: 'insufficient_balance',
+          message: 'Add money to your balance at https://app.dealport.com/settings/billing.',
+          balance_usd: 0,
+          needed_usd: 0.09,
+        });
+      }
+
+      if (url.pathname === '/api/v1/balance' && req.method === 'GET') {
+        return send(200, {
+          data: {
+            billing: 'pay_as_you_go',
+            balance_usd: 5.0,
+            available_usd: 4.9,
+            monthly_spend_cap_usd: 50.0,
+            key_spend_cap_usd: 25.0,
+            key_scopes: ['read', 'watch', 'owners', 'blocklist'],
+            rates_usd: { record: 0.01, owner_hit: 0.09 },
+            action_rates_usd: { preview_companies: 0, record: 0.01, owner_hit: 0.09 },
+            billing_url: 'https://app.dealport.com/settings/billing',
+          },
+        });
+      }
+
+      if (url.pathname === '/api/v1/blocklist' && req.method === 'GET') {
+        return send(200, {
+          data: {
+            ok: true,
+            active_count: 2,
+            filtered_count: 2,
+            counts_by_reason: { portfolio: 1, nda: 1 },
+            entries: [
+              {
+                block_id: 'blk_portfolio_1',
+                domain: 'excluded-portfolio.example.com',
+                company_name: 'Excluded Portfolio Corp',
+                company_id: UUID_BLOCKED,
+                reason: 'portfolio',
+                created_at: '2026-11-01T00:00:00Z',
+              },
+              {
+                block_id: 'blk_nda_2',
+                domain: null,
+                company_name: 'EXCLUDED NDA HOLDINGS LLC',
+                company_id: null,
+                reason: 'nda',
+                created_at: '2026-11-02T00:00:00Z',
+              },
+            ],
+            cost_usd: 0,
+            settings_url: 'https://app.dealport.com/settings/blocklist',
+            board_url: 'https://app.dealport.com/settings/blocklist?workspace=ws_test',
+          },
+        });
+      }
+
+      if (url.pathname === '/api/v1/companies/preview' && req.method === 'POST') {
+        return send(200, {
+          matching_count: 842,
+          matching_count_more: false,
+          tam_gate_minimum: 750,
+          tam_gate_passed: true,
+          sample: [
+            {
+              id: UUID_BUCKEYE,
+              name: 'Buckeye Climate Control LLC',
+              city: 'Columbus',
+              state: parsedBody?.state || 'OH',
+              industry: 'Commercial HVAC contractor',
+              employee_band: '38',
+              revenue_band: '$6.2M (filed)',
+              independent: true,
+            },
+          ],
+          cost_usd: 0,
+          remaining_balance_usd: 4.9,
+          board_url: 'https://app.dealport.com/find?state=OH',
+        });
+      }
+
+      if (url.pathname === '/api/v1/companies' && req.method === 'GET') {
+        const all = [
+          {
+            id: UUID_BUCKEYE,
+            name: 'Buckeye Climate Control LLC',
+            city: 'Columbus',
+            state: url.searchParams.get('state') || 'OH',
+            zip: '43215',
+            naics: ['238220'],
+            industry: ['hvac_contractor'],
+            industryLabel: 'Commercial HVAC',
+            phone: '+16145550110',
+            website: 'buckeyeclimate.example.com',
+            revenue: { value: 6200000, low: null, high: null, basis: 'filed' },
+            employees: { value: 38, low: null, high: null, basis: 'filed' },
+            owner: { name: 'Martin Kowalski', role: 'President' },
+            sources: 3,
+            portfolio: null,
+          },
+          {
+            id: UUID_RIVERFRONT,
+            name: 'Riverfront Industrial Services LLC',
+            city: 'Cincinnati',
+            state: url.searchParams.get('state') || 'OH',
+            zip: '45202',
+            naics: ['238220'],
+            industry: ['hvac_contractor'],
+            industryLabel: 'Industrial Mechanical',
+            phone: '+15135550120',
+            website: 'missowner.example.com',
+            revenue: { value: 4100000, low: null, high: null, basis: 'observed' },
+            employees: { value: 22, low: null, high: null, basis: 'observed' },
+            owner: { name: 'Dana Reynolds', role: 'Managing Member' },
+            sources: 2,
+            portfolio: null,
+          },
+          {
+            id: UUID_BLOCKED,
+            name: 'Excluded Portfolio Corp',
+            city: 'Toledo',
+            state: 'OH',
+            zip: '43604',
+            naics: ['238220'],
+            industry: ['hvac_contractor'],
+            industryLabel: 'Commercial HVAC',
+            phone: '+14195550130',
+            website: 'excluded-portfolio.example.com',
+            revenue: { value: 9000000, low: null, high: null, basis: 'filed' },
+            employees: { value: 55, low: null, high: null, basis: 'filed' },
+            owner: { name: 'Blocked Owner', role: 'CEO' },
+            sources: 2,
+            portfolio: null,
+          },
+        ];
+        const limit = Number(url.searchParams.get('limit') || 10);
+        return send(200, { data: all.slice(0, limit), next_cursor: null });
+      }
+
+      if (url.pathname.startsWith('/api/v1/records/') && req.method === 'GET') {
+        const id = decodeURIComponent(url.pathname.slice('/api/v1/records/'.length));
+        if (id === UUID_RIVERFRONT) {
+          return send(200, {
+            data: {
+              id,
+              kind: 'company',
+              name: 'Riverfront Industrial Services LLC',
+              summary: 'Commercial mechanical contractor serving Midwest industrial plants.',
+              website: 'https://missowner.example.com',
+              phone: '+15135550120',
+              facts: [
+                {
+                  kind: 'revenue',
+                  value: 4100000,
+                  as_of: '2026-06-01',
+                  basis: 'observed',
+                  source: { name: 'State Trade Registry', url: 'https://elicense.ohio.example.com/mech-4412' },
+                },
+                {
+                  kind: 'employees',
+                  value: 22,
+                  as_of: '2026-06-01',
+                  basis: 'observed',
+                  source: { name: 'State Trade Registry', url: 'https://elicense.ohio.example.com/mech-4412' },
+                },
+              ],
+              details: [],
+              people: [{ name: 'Dana Reynolds', role: 'Managing Member', owner: true, phone: null, email: null, sources: [] }],
+              identifiers: [{ type: 'NAICS', values: ['238220'] }],
+              sources: [{ name: 'State Trade Registry', url: 'https://elicense.ohio.example.com/mech-4412' }],
+            },
+            cost_usd: 0.01,
+            remaining_balance_usd: 4.88,
+            record_url: `https://app.dealport.com/companies/${id}`,
+          });
+        }
+        return send(200, {
+          data: {
+            id,
+            kind: 'company',
+            name: id === UUID_GREATLAKES ? 'Great Lakes Mechanical Services' : 'Buckeye Climate Control LLC',
+            summary: 'Licensed commercial HVAC contractor with 24/7 emergency chiller, boiler, and preventative maintenance service agreements.',
+            website: 'https://buckeyeclimate.example.com',
+            phone: '+16145550110',
+            facts: [
+              {
+                kind: 'revenue',
+                value: 6200000,
+                as_of: '2026-03-31',
+                basis: 'filed',
+                source: { name: 'Public Cost & Tax Filing', url: 'https://businesssearch.ohiosos.gov/example-1001' },
+              },
+              {
+                kind: 'employees',
+                value: 38,
+                as_of: '2026-03-31',
+                basis: 'filed',
+                source: { name: 'Ohio SOS & Licensing', url: 'https://businesssearch.ohiosos.gov/example-1001' },
+              },
+            ],
+            details: [],
+            people: [{ name: 'Martin Kowalski', role: 'President', owner: true, phone: null, email: null, sources: [] }],
+            identifiers: [{ type: 'NAICS', values: ['238220'] }],
+            sources: [{ name: 'Ohio Secretary of State', url: 'https://businesssearch.ohiosos.gov/example-1001' }],
+          },
+          cost_usd: 0.01,
+          remaining_balance_usd: 4.89,
+          record_url: `https://app.dealport.com/companies/${id}`,
+        });
+      }
+
+      if (url.pathname === '/api/v1/pages' && req.method === 'POST') {
+        const ids = parsedBody?.company_ids || [];
+        const items = ids.map((cid) => ({
+          company_id: cid,
+          domain: cid === UUID_RIVERFRONT ? 'missowner.example.com' : 'buckeyeclimate.example.com',
+          company_name: cid === UUID_RIVERFRONT ? 'Riverfront Industrial Services LLC' : 'Buckeye Climate Control LLC',
+          cached: true,
+          status: 'cached',
+          fetched_at: '2026-11-20T00:00:00Z',
+          total_chars: 420,
+          pages: [
+            {
+              path: '/',
+              url: 'https://buckeyeclimate.example.com/',
+              status: 200,
+              title: 'Commercial & Industrial HVAC Preventative Maintenance',
+              markdown:
+                'Licensed mechanical contractor providing commercial rooftop unit, chiller, boiler, and multi-year preventative maintenance service agreement coverage across Ohio.',
+              char_count: 175,
+            },
+          ],
+          record_url: `https://app.dealport.com/companies/${cid}`,
+        }));
+        return send(200, {
+          data: {
+            items,
+            count: items.length,
+            live_fetched_count: 0,
+            cached_count: items.length,
+            unreachable_count: 0,
+            cost_usd: 0,
+            remaining_balance_usd: 4.88,
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.88,
+        });
+      }
+
+      if (url.pathname === '/api/v1/annotations' && req.method === 'POST') {
+        const count = Array.isArray(parsedBody?.items) ? parsedBody.items.length : 1;
+        return send(200, {
+          data: {
+            ok: true,
+            updated_count: count,
+            board_url: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.88,
+        });
+      }
+
+      if (url.pathname === '/api/v1/owners' && req.method === 'POST') {
+        if (parsedBody?.company_id === UUID_RIVERFRONT) {
+          return send(200, {
+            company: { id: UUID_RIVERFRONT, name: 'Riverfront Industrial Services LLC' },
+            person: { name: 'Dana Reynolds', role: 'Managing Member' },
+            phone: null,
+            email: null,
+            sources: [],
+            cost_usd: 0,
+            remaining_balance_usd: 4.88,
+            record_url: `https://app.dealport.com/companies/${UUID_RIVERFRONT}`,
+          });
+        }
+        return send(200, {
+          company: { id: parsedBody?.company_id || UUID_BUCKEYE, name: 'Buckeye Climate Control LLC' },
+          person: { name: 'Martin Kowalski', role: 'President' },
+          phone: '+16145550199',
+          email: 'mkowalski@buckeyeclimate.example.com',
+          sources: [{ url: 'https://businesssearch.ohiosos.gov/example-1001', title: 'Ohio SOS Filing' }],
+          cost_usd: 0.09,
+          remaining_balance_usd: 4.79,
+          record_url: `https://app.dealport.com/companies/${parsedBody?.company_id || UUID_BUCKEYE}`,
+        });
+      }
+
+      if (url.pathname === '/api/v1/buildings' && req.method === 'GET') {
+        return send(200, {
+          data: [
+            {
+              bbl: '3012340056',
+              borough: url.searchParams.get('borough') || 'BK',
+              address: '412 Atlantic Avenue',
+              owner_of_record: 'ATLANTIC AVENUE REALTY LLC',
+              residential_units: 36,
+              building_class: 'C7',
+              year_built: 1928,
+              zoning: 'R7A',
+              rent_stabilized_units: 28,
+              loan: { holder_type: 'bank', estimated_due_year: 2027 },
+            },
+            {
+              bbl: '3099990001',
+              borough: url.searchParams.get('borough') || 'BK',
+              address: '88 Restricted Plaza',
+              owner_of_record: 'EXCLUDED NDA HOLDINGS LLC',
+              residential_units: 44,
+              building_class: 'D1',
+              year_built: 1962,
+              zoning: 'R8',
+              rent_stabilized_units: 40,
+              loan: { holder_type: 'bank', estimated_due_year: 2027 },
+            },
+          ],
+          next_cursor: null,
+        });
+      }
+
+      if (url.pathname === '/api/v1/buildings/owners' && req.method === 'POST') {
+        const bbls = Array.isArray(parsedBody?.bbls) ? parsedBody.bbls : [];
+        const totalUsd = Number((bbls.length * 0.05).toFixed(2));
+        const confirming = parsedBody?.confirm_max_usd !== undefined && parsedBody?.confirm_max_usd !== null;
+
+        if (!confirming) {
+          return send(200, {
+            data: {
+              ok: true,
+              quoted_only: true,
+              project_id: UUID_PROJECT,
+              project_name: parsedBody?.project_name || 'NYC Buildings',
+              project_url: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+              lots_matched: bbls.length,
+              owners_to_research: bbls.length,
+              already_researched: 0,
+              started: 0,
+              each_usd: 0.05,
+              total_usd: totalUsd,
+              cost_usd: 0,
+              owners: bbls.map((bbl) => ({ owner: `Owner of ${bbl}`, lots_count: 1, sample_address: '412 Atlantic Avenue, Brooklyn, NY' })),
+              stopped_early: null,
+            },
+            cost_usd: 0,
+            remaining_balance_usd: 4.85,
+          });
+        }
+
+        if (Number(parsedBody.confirm_max_usd) < totalUsd) {
+          return send(409, {
+            error: 'requote',
+            needed_usd: totalUsd,
+            message: `confirm_max_usd below ${totalUsd}`,
+          });
+        }
+
+        return send(202, {
+          data: {
+            ok: true,
+            quoted_only: false,
+            project_id: UUID_PROJECT,
+            project_name: parsedBody?.project_name || 'NYC Buildings',
+            project_url: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+            lots_matched: bbls.length,
+            owners_to_research: bbls.length,
+            already_researched: 0,
+            started: bbls.length,
+            each_usd: 0.05,
+            total_usd: totalUsd,
+            cost_usd: totalUsd,
+            owners: [],
+            stopped_early: null,
+          },
+          cost_usd: totalUsd,
+          remaining_balance_usd: 4.8,
+        });
+      }
+
+      if (url.pathname === '/api/v1/properties/lookup' && req.method === 'POST') {
+        const addr = String(parsedBody?.address || '');
+        if (addr.toLowerCase().includes('nonexistent')) {
+          return send(200, {
+            found: false,
+            address: addr,
+            cost_usd: 0,
+            remaining_balance_usd: 4.8,
+            board_url: 'https://app.dealport.com/properties/lookup',
+          });
+        }
+        return send(200, {
+          found: true,
+          parcel_key: `us:${(parsedBody?.state || 'oh').toLowerCase()}:parcel:${addr.slice(0, 8).replace(/\s+/g, '-')}`,
+          address: addr,
+          city: parsedBody?.city || 'Columbus',
+          state: parsedBody?.state || 'OH',
+          zip: parsedBody?.zip || '43215',
+          county: 'Franklin',
+          apn: '010-555100',
+          owner_name: addr.includes('1400') ? 'DALLAS FLEX INDUSTRIAL PARTNERS LLC' : 'BROAD STREET LOGISTICS LLC',
+          owner_is_entity: true,
+          care_of: 'C/O KOWALSKI MANAGEMENT',
+          mailing_address: '500 W BROAD ST, COLUMBUS, OH 43215',
+          parcel_data: { year_built: 1994, building_sqft: 48000 },
+          sources: [{ url: 'https://auditor.county-records.example.com/parcel/010-555100', title: 'County Assessor Roll' }],
+          cost_usd: 0.03,
+          remaining_balance_usd: 4.77,
+          record_url: 'https://app.dealport.com/properties/lookup',
+        });
+      }
+
+      if (url.pathname === '/api/v1/owners/resolve' && req.method === 'POST') {
+        const llc = String(parsedBody?.llc_name || '');
+        if (llc.includes('DALLAS')) {
+          return send(200, {
+            found_owner: false,
+            entity: { name: llc, state: 'TX', linked_company_id: null },
+            person: null,
+            phone: null,
+            email: null,
+            sources: [],
+            cost_usd: 0,
+            remaining_balance_usd: 4.68,
+          });
+        }
+        return send(200, {
+          found_owner: true,
+          entity: { name: llc, state: parsedBody?.state || 'OH', linked_company_id: UUID_BUCKEYE },
+          person: {
+            name: 'Elena Morales',
+            role: 'Managing Member',
+            confidence: 0.95,
+          },
+          phone: '+16145550188',
+          email: 'emorales@broadstreet.example.com',
+          sources: [{ url: 'https://filings.sos-registry.example.com/entity/9001', title: 'Secretary of State Filing' }],
+          cost_usd: 0.09,
+          remaining_balance_usd: 4.68,
+          record_url: `https://app.dealport.com/companies/${UUID_BUCKEYE}`,
+        });
+      }
+
+      if (url.pathname === '/api/v1/companies/match' && req.method === 'POST') {
+        const items = Array.isArray(parsedBody?.items) ? parsedBody.items : [];
+        if (items.length > MATCH_BATCH_SIZE) {
+          return send(400, { error: 'bad_request', message: 'Maximum 250 items per match batch.' });
+        }
+        const results = items.map((item, idx) => {
+          const dom = String(item.domain || '').toLowerCase();
+          const nm = String(item.name || '');
+          if (dom.includes('unmatched') || nm.toLowerCase().includes('unmatched')) {
+            return {
+              index: idx,
+              external_id: item.external_id || null,
+              matched: false,
+              match_method: null,
+              company_id: null,
+              domain: dom || null,
+            };
+          }
+          const mappedId = dom.includes('excluded-portfolio')
+            ? UUID_BLOCKED
+            : dom.includes('missowner')
+              ? UUID_RIVERFRONT
+              : dom.includes('greatlakesmech')
+                ? UUID_GREATLAKES
+                : UUID_BUCKEYE;
+          return {
+            index: idx,
+            external_id: item.external_id || null,
+            matched: true,
+            match_method: dom ? 'domain_exact' : 'name_fuzzy',
+            company_id: mappedId,
+            company_name: nm || 'Buckeye Climate Control LLC',
+            domain: dom || 'buckeyeclimate.example.com',
+            city: item.city || 'Columbus',
+            state: item.state || 'OH',
+            naics: ['238220'],
+            industry: 'Commercial HVAC',
+            cached_owner: { name: 'Martin Kowalski', role: 'President', resolved_at: '2026-11-15T00:00:00Z' },
+            record_url: `https://app.dealport.com/companies/${mappedId}`,
+          };
+        });
+        const matchedIds = results.filter((r) => r.matched).map((r) => r.company_id);
+        return send(200, {
+          data: {
+            results,
+            total_input: items.length,
+            matched_count: matchedIds.length,
+            unmatched_count: items.length - matchedIds.length,
+            domain_matched_count: matchedIds.length,
+            fuzzy_matched_count: 0,
+            cached_owners_count: matchedIds.length,
+            matched_company_ids: matchedIds,
+            cost_usd: 0,
+            remaining_balance_usd: 4.9,
+            board_url: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+          },
+          cost_usd: 0,
+          remaining_balance_usd: 4.9,
+        });
+      }
+
+      return send(404, { error: 'not_found', message: `Unhandled mock route: ${req.method} ${url.pathname}` });
+    });
+
+    await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+    baseUrl = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+    if (tempDir && existsSync(tempDir)) {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates MCP configs (.mcp.json, .cursor/mcp.json), context7.json, Playbooks, and package.json', () => {
+    const mcpJson = JSON.parse(readFileSync(join(REPO_ROOT, '.mcp.json'), 'utf8'));
+    assert.equal(mcpJson.mcpServers.dealport.type, 'http');
+    assert.equal(mcpJson.mcpServers.dealport.url, 'https://app.dealport.com/api/mcp');
+
+    const cursorMcp = JSON.parse(readFileSync(join(REPO_ROOT, '.cursor', 'mcp.json'), 'utf8'));
+    assert.equal(cursorMcp.mcpServers.dealport.url, 'https://app.dealport.com/api/mcp');
+
+    const c7 = JSON.parse(readFileSync(join(REPO_ROOT, 'context7.json'), 'utf8'));
+    assert.ok(Array.isArray(c7.rules) && c7.rules.length >= 2);
+
+    const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+    assert.equal(pkg.license, 'MIT');
+    assert.equal(pkg.homepage, 'https://dealport.com/docs');
+    assert.ok(pkg.dependencies.dealport.startsWith('^0.1.5'));
+
+    const hvac = loadPlaybook(join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/commercial-hvac.json'));
+    const b2b = loadPlaybook(join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/b2b-services.json'));
+    assert.deepEqual(hvac.default_filters.naics, ['238220']);
+    assert.equal(b2b.default_filters.independent, true);
+  });
+
+  it('executes Starter 1 (pe-buybox-agent) deterministic E2E: $0.00 preview, blocklist exclusion, Playbook scoring, Project annotations, and --max-usd owner gates', async () => {
+    recordedRequests = [];
+
+    // 1. $0.00 Preview-only check
+    const previewRes = await runPeBuyboxAgent({
+      previewOnly: true,
+      apiKey: 'dp_test_pe',
+      baseUrl,
+      state: 'OH',
+    });
+    assert.equal(previewRes.status, 'preview_only');
+    assert.equal(previewRes.matching_count, 842);
+    assert.equal(previewRes.spent_usd, 0);
+    assert.equal(recordedRequests.length, 1);
+    assert.equal(recordedRequests[0].pathname, '/api/v1/companies/preview');
+
+    // 2. --unlock-owners without --max-usd must reject before making any network call
+    recordedRequests = [];
+    await assert.rejects(
+      () =>
+        runPeBuyboxAgent({
+          apiKey: 'dp_test_pe',
+          baseUrl,
+          unlockOwners: true,
+        }),
+      /Explicit --max-usd <cap> is required/
+    );
+    assert.equal(recordedRequests.length, 0);
+
+    // 3. Deterministic scoring without --unlock-owners: excludes blocklisted UUID_BLOCKED, preserves basis & citations, annotates Project ($0.00), calls 0 owners
+    recordedRequests = [];
+    const detRun = await runPeBuyboxAgent({
+      apiKey: 'dp_test_pe',
+      baseUrl,
+      mode: 'deterministic',
+      projectName: 'Ohio HVAC Mandate',
+      limit: 3,
+    });
+    assert.equal(detRun.status, 'completed');
+    assert.equal(detRun.blocklist_excluded_count, 1);
+    assert.equal(detRun.blocklist_excluded[0].company_id, UUID_BLOCKED);
+    assert.equal(detRun.evaluated_count, 2);
+    assert.equal(detRun.owners_unlocked_count, 0);
+
+    const buckeye = detRun.candidates.find((c) => c.company_id === UUID_BUCKEYE);
+    const riverfront = detRun.candidates.find((c) => c.company_id === UUID_RIVERFRONT);
+    assert.equal(buckeye.verdict, 'priority');
+    assert.ok(buckeye.score >= 85);
+    assert.equal(buckeye.basis_summary.revenue_basis, 'filed');
+    assert.ok(buckeye.citations.includes('https://businesssearch.ohiosos.gov/example-1001'));
+    assert.equal(riverfront.basis_summary.revenue_basis, 'observed');
+    assert.equal(recordedRequests.filter((r) => r.pathname === '/api/v1/owners').length, 0);
+    assert.equal(
+      recordedRequests.some((r) => r.pathname === `/api/v1/records/${UUID_BLOCKED}`),
+      false,
+      'Blocklisted company Record must never be opened'
+    );
+
+    // 4. --unlock-owners --max-usd 0.50: unlocks verified hit ($0.09) + handles miss ($0.00)
+    const ownerRun = await runPeBuyboxAgent({
+      apiKey: 'dp_test_pe',
+      baseUrl,
+      mode: 'deterministic',
+      projectName: 'Ohio HVAC Mandate',
+      limit: 3,
+      unlockOwners: true,
+      maxUsd: 0.5,
+    });
+    assert.equal(ownerRun.owners_unlocked_count, 1);
+    assert.equal(ownerRun.owner_miss_count, 1);
+    // Spend: $0.03 search (3 rows) + $0.02 get_record (2 non-blocked) + $0.00 cached pages + $0.00 annotate + $0.09 owner hit + $0.00 owner miss = $0.14
+    assert.equal(ownerRun.spent_usd, 0.14);
+
+    // 5. Tight --max-usd 0.06 cap halts before $0.09 owner lookup
+    const tightCapRun = await runPeBuyboxAgent({
+      apiKey: 'dp_test_pe',
+      baseUrl,
+      mode: 'deterministic',
+      limit: 3,
+      unlockOwners: true,
+      maxUsd: 0.06,
+    });
+    assert.equal(tightCapRun.budget_halted, true);
+    assert.equal(tightCapRun.owners_unlocked_count, 0);
+    assert.ok(tightCapRun.spent_usd <= 0.06);
+
+    // 6. Subprocess CLI execution + HTTP 402 exit code 2 verification
+    const { stdout } = await execFileAsync(process.execPath, [
+      join(REPO_ROOT, 'starters/pe-buybox-agent/index.mjs'),
+      '--playbook',
+      join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/b2b-services.json'),
+      '--mode',
+      'deterministic',
+      '--api-key',
+      'dp_test_cli',
+      '--base-url',
+      baseUrl,
+      '--json',
+    ]);
+    const cliJson = JSON.parse(stdout);
+    assert.equal(cliJson.status, 'completed');
+
+    await assert.rejects(
+      () =>
+        execFileAsync(process.execPath, [
+          join(REPO_ROOT, 'starters/pe-buybox-agent/index.mjs'),
+          '--api-key',
+          'dp_depleted_test',
+          '--base-url',
+          baseUrl,
+        ]),
+      (err) => err.code === 2
+    );
+  });
+
+  it('executes Starter 1 autonomous LLM tool-calling loops (OpenAI, Anthropic & Vercel AI tools via dealport/tools)', async () => {
+    // 1. Verify buildAgentTooling excludes Avery mutations and gates find_owner
+    const lockedTools = buildAgentTooling(null, { unlockOwners: false });
+    assert.equal(
+      lockedTools.openaiChat.some((t) => t.function.name === 'find_owner'),
+      false
+    );
+    assert.equal(
+      lockedTools.openaiChat.some((t) => t.function.name.startsWith('avery_')),
+      false
+    );
+
+    const unlockedTools = buildAgentTooling(null, { unlockOwners: true });
+    assert.equal(
+      unlockedTools.openaiChat.some((t) => t.function.name === 'find_owner'),
+      true
+    );
+    assert.equal(typeof unlockedTools.vercelAi.preview_companies.execute, 'function');
+
+    // 2. OpenAI multi-turn tool loop (verifying blocklisted UUID_BLOCKED is intercepted by guarded dispatchToolCall)
+    openaiTurn = 0;
+    recordedRequests = [];
+    const oaResult = await runPeBuyboxAgent({
+      apiKey: 'dp_test_llm_oa',
+      baseUrl,
+      mode: 'llm',
+      llmProvider: 'openai',
+      llmApiKey: 'test_openai_token',
+      llmBaseUrl: `${baseUrl}/v1`,
+      projectName: 'Ohio HVAC LLM Run',
+      unlockOwners: true,
+      maxUsd: 0.5,
+    });
+    assert.equal(oaResult.status, 'completed_llm');
+    assert.equal(oaResult.provider, 'openai');
+    assert.equal(oaResult.candidates.length, 1);
+    assert.equal(oaResult.candidates[0].verdict, 'priority');
+    assert.equal(
+      recordedRequests.some((r) => r.pathname === `/api/v1/records/${UUID_BLOCKED}`),
+      false,
+      'Guarded dispatcher must block LLM from opening blocklisted company Record'
+    );
+
+    // 3. Anthropic multi-turn tool loop
+    anthropicTurn = 0;
+    const anthResult = await runPeBuyboxAgent({
+      apiKey: 'dp_test_llm_anth',
+      baseUrl,
+      mode: 'llm',
+      llmProvider: 'anthropic',
+      llmApiKey: 'test_anthropic_token',
+      llmBaseUrl: `${baseUrl}/v1`,
+      projectName: 'Texas B2B Anthropic Run',
+      unlockOwners: false,
+      maxUsd: 0.3,
+    });
+    assert.equal(anthResult.status, 'completed_llm');
+    assert.equal(anthResult.provider, 'anthropic');
+    assert.equal(anthResult.candidates[0].score, 88);
+  });
+
+  it('executes Starter 2 (cre-loan-maturity-radar) E2E: $0.00 building quote, --confirm-max-usd enforcement, 50-state parcel miss/hit, LLC unmasking, digest files & Slack webhook', async () => {
+    recordedRequests = [];
+    slackPayloads = [];
+
+    // 1. Quote-only mode (no --confirm-max-usd): quotes eligible BBLs for $0.00, skips blocklisted NDA entity, makes 0 owner/LLC paid calls
+    const quoteOnly = await runCreLoanMaturityRadar({
+      apiKey: 'dp_test_cre',
+      baseUrl,
+      borough: 'BK',
+      minUnits: 20,
+      loanDueBy: 2027,
+      loanHolder: 'bank',
+      projectName: 'Brooklyn 2027 Maturities',
+    });
+    assert.equal(quoteOnly.status, 'quoted_only');
+    assert.equal(quoteOnly.quote.quoted_only, true);
+    assert.equal(quoteOnly.quote.lots_matched, 1, 'Blocklisted NDA building must be excluded from owner quote');
+    assert.equal(quoteOnly.quote.total_usd, 0.05);
+    assert.equal(quoteOnly.owner_resolution_usd, 0);
+    assert.equal(recordedRequests.filter((r) => r.pathname === '/api/v1/owners/resolve').length, 0);
+
+    // 2. --confirm-max-usd below $0.05 quote rejects BEFORE confirming researchBuildingOwners
+    await assert.rejects(
+      () =>
+        runCreLoanMaturityRadar({
+          apiKey: 'dp_test_cre',
+          baseUrl,
+          borough: 'BK',
+          confirmMaxUsd: 0.02,
+        }),
+      /Budget cap reached before researchBuildingOwners/
+    );
+
+    // 3. Full CLI subprocess run with NYC buildings + 50-state parcels CSV + --confirm-max-usd + Markdown/CSV output + SLACK_WEBHOOK_URL
+    const outMd = join(tempDir, 'radar.md');
+    const outCsv = join(tempDir, 'radar.csv');
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [
+        join(REPO_ROOT, 'starters/cre-loan-maturity-radar/index.mjs'),
+        '--borough',
+        'BK',
+        '--min-units',
+        '20',
+        '--loan-due-by',
+        '2027',
+        '--loan-holder',
+        'bank',
+        '--parcels-csv',
+        join(REPO_ROOT, 'starters/cre-loan-maturity-radar/examples/sample-parcels.csv'),
+        '--project',
+        'Q4 CRE Radar',
+        '--confirm-max-usd',
+        '0.50',
+        '--out-md',
+        outMd,
+        '--out-csv',
+        outCsv,
+        '--slack-webhook',
+        `${baseUrl}/__slack_webhook`,
+        '--api-key',
+        'dp_test_cre',
+        '--base-url',
+        baseUrl,
+        '--json',
+      ]
+    );
+    const fullRadar = JSON.parse(stdout);
+    assert.equal(fullRadar.status, 'completed');
+    assert.equal(fullRadar.properties_count, 5);
+    // Discovery spend: 2 NYC buildings ($0.02) + 2 matched parcels ($0.06) + 1 parcel miss ($0.00) = $0.08
+    assert.equal(fullRadar.property_discovery_usd, 0.08);
+    // Owner spend: 1 NYC owner batch ($0.05) + 2 LLC hits ($0.18) + 1 Dallas LLC miss ($0.00) = $0.23
+    assert.equal(fullRadar.owner_resolution_usd, 0.23);
+    assert.equal(fullRadar.slack_delivery.delivered, true);
+    assert.equal(slackPayloads.length, 1);
+    assert.match(slackPayloads[0].text, /Q4 CRE Radar/);
+
+    const savedMd = readFileSync(outMd, 'utf8');
+    const savedCsv = parseCsvRecords(readFileSync(outCsv, 'utf8'));
+    assert.match(savedMd, /Elena Morales/);
+    assert.equal(savedCsv.records.length, 5);
+    assert.equal(
+      savedCsv.records.some((r) => r.resolution_status === 'parcel_miss_0_usd' && Number(r.step_cost_usd) === 0),
+      true
+    );
+  });
+
+  it('executes Starter 3 (crm-csv-enricher) E2E: 250-row auto-chunking ($0.00), blocklist filtering, cited Record + owner enrichment, and CSV output', async () => {
+    recordedRequests = [];
+
+    // 1. 265-row CSV auto-chunks into 2 matchCompanyList batches (250 + 15) for $0.00
+    const syntheticLines = ['external_id,company_name,domain,city,state'];
+    for (let i = 1; i <= 265; i += 1) {
+      syntheticLines.push(`ROW-${i},Synthetic Target ${i},target-${i}.example.com,Columbus,OH`);
+    }
+    const bulkOutPath = join(tempDir, 'bulk-matched.csv');
+    const bulkMatch = await runCrmCsvEnricher({
+      csvText: syntheticLines.join('\n'),
+      outputPath: bulkOutPath,
+      projectName: '265 Row Territory Test',
+      apiKey: 'dp_test_csv',
+      baseUrl,
+    });
+    assert.equal(bulkMatch.status, 'matched_quote_only');
+    assert.equal(bulkMatch.total_rows, 265);
+    assert.equal(bulkMatch.batches_count, 2);
+    assert.equal(bulkMatch.matched_count, 265);
+    assert.equal(bulkMatch.spent_usd, 0);
+
+    const matchCalls = recordedRequests.filter((r) => r.pathname === '/api/v1/companies/match');
+    assert.equal(matchCalls.length, 2);
+    assert.equal(matchCalls[0].body.items.length, 250);
+    assert.equal(matchCalls[1].body.items.length, 15);
+
+    // 2. Paid --enrich-records without --max-usd fails fast before spending $0.01
+    await assert.rejects(
+      () =>
+        runCrmCsvEnricher({
+          outputPath: join(tempDir, 'unused.csv'),
+          enrichRecords: true,
+          apiKey: 'dp_test_csv',
+          baseUrl,
+        }),
+      /Explicit --max-usd <cap> is required/
+    );
+
+    // 3. Full CLI subprocess enrichment on sample-targets.csv
+    const enrichedCsvPath = join(tempDir, 'enriched-output.csv');
+    const { stdout } = await execFileAsync(process.execPath, [
+      join(REPO_ROOT, 'starters/crm-csv-enricher/index.mjs'),
+      '--input',
+      join(REPO_ROOT, 'starters/crm-csv-enricher/examples/sample-targets.csv'),
+      '--output',
+      enrichedCsvPath,
+      '--project',
+      'Midwest Territory Sync',
+      '--enrich-records',
+      '--enrich-owners',
+      '--max-usd',
+      '0.50',
+      '--api-key',
+      'dp_test_csv',
+      '--base-url',
+      baseUrl,
+      '--json',
+    ]);
+    const enrichSummary = JSON.parse(stdout);
+    assert.equal(enrichSummary.status, 'enriched');
+    assert.equal(enrichSummary.total_rows, 5);
+    assert.equal(enrichSummary.matched_count, 4);
+    assert.equal(enrichSummary.unmatched_count, 1);
+    assert.equal(enrichSummary.blocklist_excluded_count, 1);
+    assert.equal(enrichSummary.eligible_matched_count, 3);
+    assert.equal(enrichSummary.records_enriched_count, 3);
+    // CRM-1002 already had phone+email -> skipped findOwner; CRM-1001 hit ($0.09); CRM-1003 miss ($0.00)
+    assert.equal(enrichSummary.owner_hits_count, 1);
+    assert.equal(enrichSummary.owner_misses_count, 1);
+    assert.equal(enrichSummary.spent_usd, 0.12); // 3 * $0.01 records + 1 * $0.09 owner hit + $0.00 miss
+
+    const parsedOut = parseCsvRecords(readFileSync(enrichedCsvPath, 'utf8'));
+    assert.equal(parsedOut.records.length, 5);
+    const row1 = parsedOut.records.find((r) => r.external_id === 'CRM-1001');
+    const row4 = parsedOut.records.find((r) => r.external_id === 'CRM-1004');
+    assert.equal(row1.dealport_revenue_basis, 'filed');
+    assert.equal(row1.dealport_primary_source_url, 'https://businesssearch.ohiosos.gov/example-1001');
+    assert.equal(row1.dealport_owner_email, 'mkowalski@buckeyeclimate.example.com');
+    assert.equal(row4.dealport_blocklisted, 'true');
+    assert.equal(row4.dealport_blocklist_reason, 'portfolio');
+  });
+
+  it('executes Python 3.10+ companion starter scripts against the local mock server', async () => {
+    const pyEnv = { ...process.env, DP_API_KEY: 'dp_test_py', DP_API_URL: baseUrl };
+
+    const pePy = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'starters/pe-buybox-agent/pe_buybox_agent.py'), '--preview-only', '--state', 'OH', '--json'],
+      { env: pyEnv }
+    );
+    assert.equal(JSON.parse(pePy.stdout).matching_count, 842);
+
+    const crePy = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'starters/cre-loan-maturity-radar/cre_radar.py'), '--borough', 'BK', '--json'],
+      { env: pyEnv }
+    );
+    assert.equal(JSON.parse(crePy.stdout).quote.quoted_only, true);
+
+    const pyCsvOut = join(tempDir, 'py-enriched.csv');
+    const csvPy = await execFileAsync(
+      'python3',
+      [
+        join(REPO_ROOT, 'starters/crm-csv-enricher/crm_csv_enricher.py'),
+        '--input',
+        join(REPO_ROOT, 'starters/crm-csv-enricher/examples/sample-targets.csv'),
+        '--output',
+        pyCsvOut,
+        '--json',
+      ],
+      { env: pyEnv }
+    );
+    assert.equal(JSON.parse(csvPy.stdout).matched, 4);
+  });
+
+  it('enforces Dealport V4 vocabulary, zero retired terms, zero em-dashes, and zero real PII/secrets across all files', () => {
+    const walkFiles = (dir) => {
+      const out = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === '.git' || entry.name === 'node_modules') continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walkFiles(full));
+        else out.push(full);
+      }
+      return out;
+    };
+
+    const exactForbidden = [['Deal', 'Port'].join(''), '\u2014'];
+    const caseSensitiveForbidden = [new RegExp(['\\bLi', 'sts\\b'].join(''))];
+    const regexForbidden = [
+      ['\\bcred', 'its?\\b'].join(''),
+      ['\\bwal', 'lets?\\b'].join(''),
+      ['\\bwater', 'falls?\\b'].join(''),
+      ['\\bwatch', 'lists?\\b'].join(''),
+      ['\\bdoss', 'iers?\\b'].join(''),
+      ['\\bsc', 'out\\b'].join(''),
+      ['\\binstan', 'tly\\b'].join(''),
+      ['\\binbox', 'kit\\b'].join(''),
+      ['\\bpel', 'ham\\b'].join(''),
+      ['\\bfounding\\s+part', 'ner\\b'].join(''),
+      ['\\byour\\s+(?:personal\\s+)?ai\\s+ag', 'ent\\b'].join(''),
+      ['\\bsales\\s+b', 'ot\\b'].join(''),
+      ['\\bguaran', 'tee(?:d|s)?\\b'].join(''),
+      ['/settings/', 'api\\b'].join(''),
+      ['\\$0\\.', '25'].join(''),
+      ['dp_live_[A-Za-z0-9]{12,}', ''].join(''),
+      ['ghp_[A-Za-z0-9]{20,}', ''].join(''),
+      ['sk-[A-Za-z0-9]{20,}', ''].join(''),
+    ].map((pat) => new RegExp(pat, 'i'));
+
+    const allFiles = walkFiles(REPO_ROOT);
+    assert.ok(allFiles.length >= 20, `Expected >=20 repository files, found ${allFiles.length}`);
+
+    for (const filePath of allFiles) {
+      const rel = relative(REPO_ROOT, filePath).replaceAll('\\', '/');
+      if (rel.endsWith('package-lock.json')) continue;
+      const content = readFileSync(filePath, 'utf8');
+
+      for (const exact of exactForbidden) {
+        assert.equal(
+          content.includes(exact),
+          false,
+          `Forbidden sequence (${exact === '\u2014' ? 'em-dash' : exact}) found in ${rel}`
+        );
+      }
+      for (const csRegex of caseSensitiveForbidden) {
+        assert.equal(csRegex.test(content), false, `Forbidden retired word (${csRegex}) found in ${rel}`);
+      }
+      for (const regex of regexForbidden) {
+        assert.equal(regex.test(content), false, `Forbidden retired V4 term or secret (${regex}) found in ${rel}`);
+      }
+    }
+  });
+});

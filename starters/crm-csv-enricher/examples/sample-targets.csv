@@ -1,0 +1,6 @@
+external_id,company_name,domain,city,state,existing_phone,existing_email,territory
+CRM-1001,Buckeye Climate Control LLC,buckeyeclimate.example.com,Columbus,OH,,,Midwest
+CRM-1002,Great Lakes Mechanical Services,greatlakesmech.example.com,Cleveland,OH,+12165550140,service@greatlakesmech.example.com,Midwest
+CRM-1003,Riverfront Industrial Holdings,missowner.example.com,Cincinnati,OH,,,Midwest
+CRM-1004,Excluded Portfolio Corp,excluded-portfolio.example.com,Toledo,OH,,,Midwest
+CRM-1005,Unmatched Corner Repair,unmatched-shop.example.com,Dayton,OH,,,Midwest

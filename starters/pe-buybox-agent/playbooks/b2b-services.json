@@ -1,0 +1,44 @@
+{
+  "id": "b2b-recurring-services-v4",
+  "name": "B2B Recurring Facility & Compliance Services Buy-Box",
+  "purpose": "Source independent B2B facility maintenance, environmental testing, and regulatory compliance operators with multi-year commercial contracts and verified public filings.",
+  "default_filters": {
+    "state": "TX",
+    "naics": ["561720", "561790", "541620"],
+    "min_employees": 12,
+    "max_employees": 120,
+    "min_revenue": 2000000,
+    "max_revenue": 25000000,
+    "independent": true
+  },
+  "verdict_thresholds": {
+    "priority": 80,
+    "qualified": 65,
+    "watch": 45
+  },
+  "weights": {
+    "independence": 20,
+    "employee_band": 20,
+    "revenue_band": 20,
+    "citation_basis": 20,
+    "website_fit": 20
+  },
+  "positive_keywords": [
+    "recurring",
+    "commercial",
+    "compliance",
+    "inspection",
+    "multi-site",
+    "facility management",
+    "certified",
+    "iso",
+    "osha",
+    "service contract"
+  ],
+  "negative_keywords": [
+    "residential cleaning only",
+    "maid service",
+    "franchise",
+    "consumer app"
+  ]
+}
