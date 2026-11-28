@@ -1,0 +1,65 @@
+{
+  "delivery_id": "dlv_watch_20261128_0001",
+  "event_type": "watch.weekly_digest",
+  "detected_at": "2026-11-28T13:00:00Z",
+  "window_days": 7,
+  "project_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "project_name": "Ohio Commercial HVAC",
+  "project_url": "https://app.dealport.com/projects/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "changes": [
+    {
+      "change_id": "chg_leadership_101",
+      "company_id": "11111111-2222-3333-4444-555555555555",
+      "company_name": "Buckeye Climate Control LLC",
+      "domain": "buckeyeclimate.example.com",
+      "signal_category": "leadership",
+      "field": "principal_officer",
+      "summary": "Registered statutory officer updated from Martin Kowalski (President) to Elena Kowalski (Managing Member).",
+      "before": "Martin Kowalski (President)",
+      "after": "Elena Kowalski (Managing Member)",
+      "observed_at": "2026-11-26T00:00:00Z",
+      "basis": "filed",
+      "source": {
+        "name": "Ohio Secretary of State",
+        "url": "https://businesssearch.ohiosos.gov/example-1001"
+      },
+      "record_url": "https://app.dealport.com/companies/11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "change_id": "chg_license_102",
+      "company_id": "11111111-2222-3333-4444-555555555555",
+      "company_name": "Buckeye Climate Control LLC",
+      "domain": "buckeyeclimate.example.com",
+      "signal_category": "license",
+      "field": "state_trade_license",
+      "summary": "Commercial Hydronics & Refrigeration Contractor license renewed through 2028-12-31.",
+      "before": "Active through 2026-12-31",
+      "after": "Active through 2028-12-31",
+      "observed_at": "2026-11-25T00:00:00Z",
+      "basis": "filed",
+      "source": {
+        "name": "Ohio Construction Industry Licensing Board",
+        "url": "https://elicense.ohio.example.com/hv-88210"
+      },
+      "record_url": "https://app.dealport.com/companies/11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "change_id": "chg_filing_103",
+      "company_id": "22222222-3333-4444-5555-666666666666",
+      "company_name": "Riverfront Industrial Services LLC",
+      "domain": "missowner.example.com",
+      "signal_category": "filing",
+      "field": "ucc_equipment_lien",
+      "summary": "New commercial fleet & chiller equipment UCC-1 financing statement recorded.",
+      "before": "0 active equipment filings in past 12 months",
+      "after": "1 active UCC-1 equipment filing",
+      "observed_at": "2026-11-24T00:00:00Z",
+      "basis": "filed",
+      "source": {
+        "name": "Ohio UCC Filing Registry",
+        "url": "https://ucc.ohiosos.gov/example-ucc-4412"
+      },
+      "record_url": "https://app.dealport.com/companies/22222222-3333-4444-5555-666666666666"
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 {
   "name": "dealport-starters",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Official Dealport V4 origination starter kits: PE & search fund buy-box agent, CRE loan-maturity & 50-state parcel owner radar, and zero-waste CRM CSV matcher & cited enricher.",
+  "description": "Official Dealport V4 origination starter kits (Node.js 20+ & Python 3.10+ multi-agent): PE & search fund buy-box agent, CRE loan-maturity & 50-state parcel owner radar, zero-waste CRM CSV matcher & cited enricher, HMAC-signed Project watch webhook router, and turnkey GitHub Actions weekly radar.",
   "license": "MIT",
   "author": "Dealport <support@dealport.com>",
   "homepage": "https://dealport.com/docs",
@@ -28,17 +28,24 @@
     "commercial-real-estate",
     "smb",
     "crm-enrichment",
+    "webhooks",
+    "slack-block-kit",
+    "hubspot",
     "mcp",
     "ai-agents",
     "openai",
     "anthropic",
+    "langchain",
+    "crewai",
     "vercel-ai-sdk"
   ],
   "scripts": {
     "starter:pe": "node starters/pe-buybox-agent/index.mjs",
     "starter:cre": "node starters/cre-loan-maturity-radar/index.mjs",
     "starter:csv": "node starters/crm-csv-enricher/index.mjs",
+    "starter:watch": "node starters/04-watch-webhook-slack-hubspot/index.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
+    "test:py": "python3 -m unittest -v",
     "test": "node --test test/starters.test.mjs"
   }
 }

@@ -1,14 +1,14 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Dealport V4 Origination Starter Kits",
-  "description": "Official open-source Dealport V4 origination starter kits (Node.js 20+ and Python 3.10+): PE & Search Fund Buy-Box Sourcing Agent, CRE Loan-Maturity & 50-State Parcel Owner Radar, and Zero-Waste Territory & CRM CSV Matcher + Cited Enricher.",
+  "description": "Official open-source Dealport V4 origination starter kits (Node.js 20+ and Python 3.10+ multi-agent): PE & Search Fund Buy-Box Sourcing Agent, CRE Loan-Maturity & 50-State Parcel Owner Radar, Zero-Waste Territory & CRM CSV Matcher + Cited Enricher, HMAC-Signed Weekly Project Watch Webhook Receiver (Slack Block Kit + HubSpot CRM Notes), and Scheduled GitHub Actions Buy-Box Radar.",
   "folders": [],
-  "excludeFolders": ["test", "node_modules"],
+  "excludeFolders": ["test", "python/tests", "node_modules"],
   "excludeFiles": ["LICENSE", "package-lock.json"],
   "rules": [
-    "Always size company universes for $0.00 via previewCompanies, quote NYC building owner batches for $0.00 via researchBuildingOwners without confirmMaxUsd, or batch-match CSV rows for $0.00 via matchCompanies before spending $0.01.",
+    "Always size company universes for $0.00 via previewCompanies (or keyless MCP --demo), quote NYC building owner batches for $0.00 via researchBuildingOwners without confirmMaxUsd, or batch-match CSV rows for $0.00 via matchCompanies before spending $0.01.",
     "Check listBlocklist ($0.00) before unlocking paid Records or verified human owners, and enforce explicit --max-usd or --confirm-max-usd caps on every paid run.",
-    "Preserve Dealport primary public-filing citations and fact basis markers (filed, observed, estimate) in every score rationale, digest, and CSV export."
+    "Preserve Dealport primary public-filing citations and fact basis markers (filed, observed, estimate) in every score rationale, digest, CSV export, and HubSpot timeline note, and verify X-Dealport-Signature in constant time on Project watch webhooks."
   ],
   "previousVersions": []
 }

@@ -16,6 +16,16 @@ import {
 } from '../starters/pe-buybox-agent/index.mjs';
 import { runCreLoanMaturityRadar } from '../starters/cre-loan-maturity-radar/index.mjs';
 import { MATCH_BATCH_SIZE, runCrmCsvEnricher } from '../starters/crm-csv-enricher/index.mjs';
+import {
+  buildWatchSlackBlocks,
+  createFetchHandler,
+  createLambdaHandler,
+  createWatchWebhookProcessor,
+  createWatchWebhookServer,
+  pollWhatChangedAndRoute,
+  signDealportWebhookPayload,
+  verifyDealportSignature,
+} from '../starters/04-watch-webhook-slack-hubspot/index.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,6 +42,7 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
   let tempDir;
   let recordedRequests = [];
   let slackPayloads = [];
+  let hubspotNotes = [];
   let openaiTurn = 0;
   let anthropicTurn = 0;
 
@@ -61,6 +72,23 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
       if (url.pathname === '/__slack_webhook' && req.method === 'POST') {
         slackPayloads.push(parsedBody);
         return send(200, { ok: true });
+      }
+
+      // Mock HubSpot CRM v3 Companies Search & Notes endpoints
+      if (url.pathname === '/crm/v3/objects/companies/search' && req.method === 'POST') {
+        const filterVal = parsedBody?.filterGroups?.[0]?.filters?.[0]?.value || '';
+        if (filterVal === 'buckeyeclimate.example.com' || filterVal === 'Buckeye Climate Control LLC') {
+          return send(200, {
+            total: 1,
+            results: [{ id: 'hs_comp_1001', properties: { name: 'Buckeye Climate Control LLC', domain: 'buckeyeclimate.example.com' } }],
+          });
+        }
+        return send(200, { total: 0, results: [] });
+      }
+
+      if (url.pathname === '/crm/v3/objects/notes' && req.method === 'POST') {
+        hubspotNotes.push(parsedBody);
+        return send(201, { id: `hs_note_${9000 + hubspotNotes.length}`, properties: parsedBody?.properties || {} });
       }
 
       // Mock OpenAI Chat Completions endpoint for autonomous `dealport/tools` loop
@@ -261,12 +289,55 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         return send(200, { status: 'ready', service: 'web', environment: 'test' });
       }
 
+      // Streamable HTTP MCP endpoint supporting both `tools/list` and keyless `tools/call` (`preview_companies`)
       if (url.pathname === '/api/mcp' && req.method === 'POST') {
+        if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'preview_companies') {
+          const args = parsedBody?.params?.arguments || {};
+          const ssePayload = {
+            jsonrpc: '2.0',
+            id: parsedBody?.id ?? 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    matching_count: 4156,
+                    tam_gate_passed: true,
+                    sample: [
+                      {
+                        id: UUID_BUCKEYE,
+                        name: 'Buckeye Climate Control LLC',
+                        city: 'Columbus',
+                        state: args.state || 'OH',
+                        industry: 'Commercial HVAC contractor',
+                        employee_band: '38 (filed)',
+                        revenue_band: '$2.9M-$12M',
+                        independent: true,
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          };
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+          res.end(`event: message\ndata: ${JSON.stringify(ssePayload)}\n\n`);
+          return;
+        }
+
         return send(200, {
           jsonrpc: '2.0',
           id: parsedBody?.id ?? 1,
           result: {
-            tools: [{ name: 'preview_companies' }, { name: 'search_companies' }],
+            tools: [
+              { name: 'preview_companies' },
+              { name: 'search_companies' },
+              { name: 'search_buildings' },
+              { name: 'research_building_owners' },
+              { name: 'lookup_property' },
+              { name: 'resolve_llc_owner' },
+              { name: 'what_changed' },
+            ],
           },
         });
       }
@@ -297,6 +368,32 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
             action_rates_usd: { preview_companies: 0, record: 0.01, owner_hit: 0.09 },
             billing_url: 'https://app.dealport.com/settings/billing',
           },
+        });
+      }
+
+      if (url.pathname === '/api/v1/watch' && req.method === 'GET') {
+        return send(200, {
+          data: {
+            days: Number(url.searchParams.get('days') || 7),
+            project_id: UUID_PROJECT,
+            project_name: 'Ohio Commercial HVAC',
+            project_url: `https://app.dealport.com/projects/${UUID_PROJECT}`,
+            changes: [
+              {
+                change_id: 'chg_poll_1',
+                company_id: UUID_BUCKEYE,
+                company_name: 'Buckeye Climate Control LLC',
+                domain: 'buckeyeclimate.example.com',
+                signal_category: 'leadership',
+                summary: 'Statutory President updated from Martin Kowalski to Elena Kowalski.',
+                before: 'Martin Kowalski',
+                after: 'Elena Kowalski',
+                basis: 'filed',
+                source: { name: 'Ohio SOS', url: 'https://businesssearch.ohiosos.gov/example-1001' },
+              },
+            ],
+          },
+          cost_usd: 0,
         });
       }
 
@@ -792,7 +889,7 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     }
   });
 
-  it('validates MCP configs (.mcp.json, .cursor/mcp.json), context7.json, Playbooks, and package.json', () => {
+  it('validates MCP configs (.mcp.json, .cursor/mcp.json), context7.json, GitHub workflows, Playbooks, and package.json', () => {
     const mcpJson = JSON.parse(readFileSync(join(REPO_ROOT, '.mcp.json'), 'utf8'));
     assert.equal(mcpJson.mcpServers.dealport.type, 'http');
     assert.equal(mcpJson.mcpServers.dealport.url, 'https://app.dealport.com/api/mcp');
@@ -807,6 +904,16 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(pkg.license, 'MIT');
     assert.equal(pkg.homepage, 'https://dealport.com/docs');
     assert.ok(pkg.dependencies.dealport.startsWith('^0.1.5'));
+    assert.ok(pkg.scripts['starter:watch']);
+
+    const ciYml = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+    assert.match(ciYml, /npm test/);
+    assert.match(ciYml, /python3 -m unittest/);
+
+    const radarYml = readFileSync(join(REPO_ROOT, '.github/workflows/scheduled-buybox-radar.yml'), 'utf8');
+    assert.match(radarYml, /workflow_dispatch:/);
+    assert.match(radarYml, /# schedule:/);
+    assert.match(radarYml, /weekly_buybox_radar\.py/);
 
     const hvac = loadPlaybook(join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/commercial-hvac.json'));
     const b2b = loadPlaybook(join(REPO_ROOT, 'starters/pe-buybox-agent/playbooks/b2b-services.json'));
@@ -884,7 +991,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     });
     assert.equal(ownerRun.owners_unlocked_count, 1);
     assert.equal(ownerRun.owner_miss_count, 1);
-    // Spend: $0.03 search (3 rows) + $0.02 get_record (2 non-blocked) + $0.00 cached pages + $0.00 annotate + $0.09 owner hit + $0.00 owner miss = $0.14
     assert.equal(ownerRun.spent_usd, 0.14);
 
     // 5. Tight --max-usd 0.06 cap halts before $0.09 owner lookup
@@ -930,7 +1036,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
   });
 
   it('executes Starter 1 autonomous LLM tool-calling loops (OpenAI, Anthropic & Vercel AI tools via dealport/tools)', async () => {
-    // 1. Verify buildAgentTooling excludes Avery mutations and gates find_owner
     const lockedTools = buildAgentTooling(null, { unlockOwners: false });
     assert.equal(
       lockedTools.openaiChat.some((t) => t.function.name === 'find_owner'),
@@ -948,7 +1053,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     );
     assert.equal(typeof unlockedTools.vercelAi.preview_companies.execute, 'function');
 
-    // 2. OpenAI multi-turn tool loop (verifying blocklisted UUID_BLOCKED is intercepted by guarded dispatchToolCall)
     openaiTurn = 0;
     recordedRequests = [];
     const oaResult = await runPeBuyboxAgent({
@@ -972,7 +1076,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
       'Guarded dispatcher must block LLM from opening blocklisted company Record'
     );
 
-    // 3. Anthropic multi-turn tool loop
     anthropicTurn = 0;
     const anthResult = await runPeBuyboxAgent({
       apiKey: 'dp_test_llm_anth',
@@ -994,7 +1097,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     recordedRequests = [];
     slackPayloads = [];
 
-    // 1. Quote-only mode (no --confirm-max-usd): quotes eligible BBLs for $0.00, skips blocklisted NDA entity, makes 0 owner/LLC paid calls
     const quoteOnly = await runCreLoanMaturityRadar({
       apiKey: 'dp_test_cre',
       baseUrl,
@@ -1011,7 +1113,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(quoteOnly.owner_resolution_usd, 0);
     assert.equal(recordedRequests.filter((r) => r.pathname === '/api/v1/owners/resolve').length, 0);
 
-    // 2. --confirm-max-usd below $0.05 quote rejects BEFORE confirming researchBuildingOwners
     await assert.rejects(
       () =>
         runCreLoanMaturityRadar({
@@ -1023,46 +1124,40 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
       /Budget cap reached before researchBuildingOwners/
     );
 
-    // 3. Full CLI subprocess run with NYC buildings + 50-state parcels CSV + --confirm-max-usd + Markdown/CSV output + SLACK_WEBHOOK_URL
     const outMd = join(tempDir, 'radar.md');
     const outCsv = join(tempDir, 'radar.csv');
-    const { stdout } = await execFileAsync(
-      process.execPath,
-      [
-        join(REPO_ROOT, 'starters/cre-loan-maturity-radar/index.mjs'),
-        '--borough',
-        'BK',
-        '--min-units',
-        '20',
-        '--loan-due-by',
-        '2027',
-        '--loan-holder',
-        'bank',
-        '--parcels-csv',
-        join(REPO_ROOT, 'starters/cre-loan-maturity-radar/examples/sample-parcels.csv'),
-        '--project',
-        'Q4 CRE Radar',
-        '--confirm-max-usd',
-        '0.50',
-        '--out-md',
-        outMd,
-        '--out-csv',
-        outCsv,
-        '--slack-webhook',
-        `${baseUrl}/__slack_webhook`,
-        '--api-key',
-        'dp_test_cre',
-        '--base-url',
-        baseUrl,
-        '--json',
-      ]
-    );
+    const { stdout } = await execFileAsync(process.execPath, [
+      join(REPO_ROOT, 'starters/cre-loan-maturity-radar/index.mjs'),
+      '--borough',
+      'BK',
+      '--min-units',
+      '20',
+      '--loan-due-by',
+      '2027',
+      '--loan-holder',
+      'bank',
+      '--parcels-csv',
+      join(REPO_ROOT, 'starters/cre-loan-maturity-radar/examples/sample-parcels.csv'),
+      '--project',
+      'Q4 CRE Radar',
+      '--confirm-max-usd',
+      '0.50',
+      '--out-md',
+      outMd,
+      '--out-csv',
+      outCsv,
+      '--slack-webhook',
+      `${baseUrl}/__slack_webhook`,
+      '--api-key',
+      'dp_test_cre',
+      '--base-url',
+      baseUrl,
+      '--json',
+    ]);
     const fullRadar = JSON.parse(stdout);
     assert.equal(fullRadar.status, 'completed');
     assert.equal(fullRadar.properties_count, 5);
-    // Discovery spend: 2 NYC buildings ($0.02) + 2 matched parcels ($0.06) + 1 parcel miss ($0.00) = $0.08
     assert.equal(fullRadar.property_discovery_usd, 0.08);
-    // Owner spend: 1 NYC owner batch ($0.05) + 2 LLC hits ($0.18) + 1 Dallas LLC miss ($0.00) = $0.23
     assert.equal(fullRadar.owner_resolution_usd, 0.23);
     assert.equal(fullRadar.slack_delivery.delivered, true);
     assert.equal(slackPayloads.length, 1);
@@ -1081,7 +1176,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
   it('executes Starter 3 (crm-csv-enricher) E2E: 250-row auto-chunking ($0.00), blocklist filtering, cited Record + owner enrichment, and CSV output', async () => {
     recordedRequests = [];
 
-    // 1. 265-row CSV auto-chunks into 2 matchCompanyList batches (250 + 15) for $0.00
     const syntheticLines = ['external_id,company_name,domain,city,state'];
     for (let i = 1; i <= 265; i += 1) {
       syntheticLines.push(`ROW-${i},Synthetic Target ${i},target-${i}.example.com,Columbus,OH`);
@@ -1105,7 +1199,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(matchCalls[0].body.items.length, 250);
     assert.equal(matchCalls[1].body.items.length, 15);
 
-    // 2. Paid --enrich-records without --max-usd fails fast before spending $0.01
     await assert.rejects(
       () =>
         runCrmCsvEnricher({
@@ -1117,7 +1210,6 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
       /Explicit --max-usd <cap> is required/
     );
 
-    // 3. Full CLI subprocess enrichment on sample-targets.csv
     const enrichedCsvPath = join(tempDir, 'enriched-output.csv');
     const { stdout } = await execFileAsync(process.execPath, [
       join(REPO_ROOT, 'starters/crm-csv-enricher/index.mjs'),
@@ -1145,10 +1237,9 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(enrichSummary.blocklist_excluded_count, 1);
     assert.equal(enrichSummary.eligible_matched_count, 3);
     assert.equal(enrichSummary.records_enriched_count, 3);
-    // CRM-1002 already had phone+email -> skipped findOwner; CRM-1001 hit ($0.09); CRM-1003 miss ($0.00)
     assert.equal(enrichSummary.owner_hits_count, 1);
     assert.equal(enrichSummary.owner_misses_count, 1);
-    assert.equal(enrichSummary.spent_usd, 0.12); // 3 * $0.01 records + 1 * $0.09 owner hit + $0.00 miss
+    assert.equal(enrichSummary.spent_usd, 0.12);
 
     const parsedOut = parseCsvRecords(readFileSync(enrichedCsvPath, 'utf8'));
     assert.equal(parsedOut.records.length, 5);
@@ -1161,7 +1252,250 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(row4.dealport_blocklist_reason, 'portfolio');
   });
 
-  it('executes Python 3.10+ companion starter scripts against the local mock server', async () => {
+  it('executes Starter 4 (04-watch-webhook-slack-hubspot) E2E: HMAC-SHA256 verification, tamper & replay rejection, deduplication, Slack Block Kit + HubSpot Notes, and Fetch/Lambda/HTTP adapters', async () => {
+    slackPayloads = [];
+    hubspotNotes = [];
+
+    const secret = 'whsec_dealport_v4_unit_test_secret';
+    const sampleRaw = readFileSync(
+      join(REPO_ROOT, 'starters/04-watch-webhook-slack-hubspot/examples/sample-watch-event.json')
+    );
+
+    // 1. Constant-time signature verification: sha256=<hex>, raw <hex>, timestamped v1, tampered body, wrong secret, and expired timestamp
+    const sigSha256 = signDealportWebhookPayload(sampleRaw, secret);
+    const sigRaw = signDealportWebhookPayload(sampleRaw, secret, { scheme: 'raw' });
+    const nowMs = 1_760_000_000_000;
+    const nowSec = Math.floor(nowMs / 1000);
+    const sigTimestamped = signDealportWebhookPayload(sampleRaw, secret, {
+      timestamp: nowSec - 30,
+      scheme: 'timestamped',
+    });
+
+    assert.equal(verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: sigSha256, secret }).valid, true);
+    assert.equal(verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: sigRaw, secret }).valid, true);
+    assert.equal(
+      verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: sigTimestamped, secret, nowMs }).valid,
+      true
+    );
+
+    // Tampered single byte in JSON payload must fail closed
+    const tamperedRaw = Buffer.from(sampleRaw.toString('utf8').replace('Elena Kowalski', 'Mallory Tamper'), 'utf8');
+    const tamperedCheck = verifyDealportSignature({ rawBody: tamperedRaw, signatureHeader: sigSha256, secret });
+    assert.equal(tamperedCheck.valid, false);
+    assert.equal(tamperedCheck.reason, 'signature_mismatch');
+
+    // Wrong secret, malformed digest, and expired replay window
+    assert.equal(
+      verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: sigSha256, secret: 'whsec_wrong' }).valid,
+      false
+    );
+    assert.equal(
+      verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: 'sha256=not-hex', secret }).reason,
+      'malformed_signature'
+    );
+    const expiredSig = signDealportWebhookPayload(sampleRaw, secret, {
+      timestamp: nowSec - 900,
+      scheme: 'timestamped',
+    });
+    assert.equal(
+      verifyDealportSignature({ rawBody: sampleRaw, signatureHeader: expiredSig, secret, toleranceSec: 300, nowMs })
+        .reason,
+      'timestamp_expired'
+    );
+
+    // 2. End-to-end processor: Slack Block Kit + HubSpot CRM Timeline Note routing + persistent JSONL deduplication
+    const dedupePath = join(tempDir, 'seen-deliveries.jsonl');
+    const processor = createWatchWebhookProcessor({
+      webhookSecret: secret,
+      slackWebhookUrl: `${baseUrl}/__slack_webhook`,
+      hubspotAccessToken: 'pat_test_hubspot',
+      hubspotBaseUrl: baseUrl,
+      dedupeStorePath: dedupePath,
+    });
+
+    // Reject tampered delivery with HTTP 401 before touching Slack or HubSpot
+    const rejectedTamper = await processor.processHttpDelivery({
+      method: 'POST',
+      rawBody: tamperedRaw,
+      headers: { 'x-dealport-signature': sigSha256 },
+    });
+    assert.equal(rejectedTamper.statusCode, 401);
+    assert.equal(slackPayloads.length, 0);
+    assert.equal(hubspotNotes.length, 0);
+
+    // First valid delivery routes to Slack + HubSpot
+    const firstDelivery = await processor.processHttpDelivery({
+      method: 'POST',
+      rawBody: sampleRaw,
+      headers: { 'x-dealport-signature': sigSha256 },
+    });
+    assert.equal(firstDelivery.statusCode, 200);
+    assert.equal(firstDelivery.body.ok, true);
+    assert.equal(firstDelivery.body.duplicate, false);
+    assert.equal(firstDelivery.body.changes_count, 3);
+    assert.equal(firstDelivery.body.slack.delivered, true);
+    assert.equal(firstDelivery.body.hubspot.synced_companies_count, 1);
+    assert.equal(firstDelivery.body.hubspot.skipped_unmatched_count, 1);
+
+    // Verify Slack Block Kit structure & primary filing citations
+    assert.equal(slackPayloads.length, 1);
+    const slackCard = slackPayloads[0];
+    assert.equal(slackCard.blocks[0].type, 'header');
+    const sectionTexts = slackCard.blocks
+      .filter((b) => b.type === 'section')
+      .map((b) => b.text.text)
+      .join('\n');
+    assert.match(sectionTexts, /\[LEADERSHIP\]/);
+    assert.match(sectionTexts, /\[LICENSE\]/);
+    assert.match(sectionTexts, /\[FILING\]/);
+    assert.match(sectionTexts, /\[basis: filed\]/);
+    assert.match(sectionTexts, /https:\/\/businesssearch\.ohiosos\.gov\/example-1001/);
+
+    // Verify HubSpot CRM Note payload & Company association (typeId 190)
+    assert.equal(hubspotNotes.length, 1);
+    assert.equal(hubspotNotes[0].associations[0].to.id, 'hs_comp_1001');
+    assert.equal(hubspotNotes[0].associations[0].types[0].associationTypeId, 190);
+    assert.match(hubspotNotes[0].properties.hs_note_body, /Elena Kowalski/);
+
+    // Duplicate retry (including across a restarted processor loading dedupeStorePath) skips Slack & HubSpot
+    const restartedProcessor = createWatchWebhookProcessor({
+      webhookSecret: secret,
+      slackWebhookUrl: `${baseUrl}/__slack_webhook`,
+      hubspotAccessToken: 'pat_test_hubspot',
+      hubspotBaseUrl: baseUrl,
+      dedupeStorePath: dedupePath,
+    });
+    const duplicateRetry = await restartedProcessor.processHttpDelivery({
+      method: 'POST',
+      rawBody: sampleRaw,
+      headers: { 'x-dealport-signature': sigSha256 },
+    });
+    assert.equal(duplicateRetry.statusCode, 200);
+    assert.equal(duplicateRetry.body.duplicate, true);
+    assert.equal(slackPayloads.length, 1);
+    assert.equal(hubspotNotes.length, 1);
+
+    // 3. Multi-runtime serverless & HTTP server adapters (Fetch / Cloudflare Workers, AWS Lambda base64, Node HTTP, and $0.00 --poll-days)
+    const fetchHandler = createFetchHandler({ webhookSecret: secret });
+    const healthRes = await fetchHandler(new Request('https://worker.example.com/health', { method: 'GET' }));
+    assert.equal(healthRes.status, 200);
+
+    const customPayload = Buffer.from(
+      JSON.stringify({
+        delivery_id: 'dlv_edge_002',
+        project_name: 'Edge Router Test',
+        changes: [
+          {
+            company_id: UUID_BUCKEYE,
+            company_name: 'Buckeye Climate Control LLC',
+            signal_category: 'filing',
+            summary: 'Annual report filed.',
+            basis: 'filed',
+            source: { name: 'Ohio SOS', url: 'https://businesssearch.ohiosos.gov/example-1001' },
+          },
+        ],
+      }),
+      'utf8'
+    );
+    const edgeSig = signDealportWebhookPayload(customPayload, secret);
+    const edgeRes = await fetchHandler(
+      new Request('https://worker.example.com/webhooks/dealport', {
+        method: 'POST',
+        headers: { 'X-Dealport-Signature': edgeSig, 'Content-Type': 'application/json' },
+        body: customPayload,
+      })
+    );
+    assert.equal(edgeRes.status, 200);
+    const edgeJson = await edgeRes.json();
+    assert.equal(edgeJson.changes_count, 1);
+
+    // AWS Lambda base64-encoded body verification
+    const lambdaHandler = createLambdaHandler({ webhookSecret: secret });
+    const lambdaOut = await lambdaHandler({
+      requestContext: { http: { method: 'POST' } },
+      rawPath: '/webhooks/dealport',
+      isBase64Encoded: true,
+      headers: { 'x-dealport-signature': edgeSig },
+      body: customPayload.toString('base64'),
+    });
+    assert.equal(lambdaOut.statusCode, 200);
+    assert.equal(JSON.parse(lambdaOut.body).ok, true);
+
+    // Standalone Node HTTP server check
+    const watchServer = createWatchWebhookServer({ webhookSecret: secret });
+    await new Promise((r) => watchServer.listen(0, '127.0.0.1', r));
+    const watchUrl = `http://127.0.0.1:${watchServer.address().port}`;
+    try {
+      const badHttp = await fetch(`${watchUrl}/webhooks/dealport`, {
+        method: 'POST',
+        headers: { 'X-Dealport-Signature': 'sha256=0000' },
+        body: customPayload,
+      });
+      assert.equal(badHttp.status, 401);
+
+      const goodHttp = await fetch(`${watchUrl}/webhooks/dealport`, {
+        method: 'POST',
+        headers: { 'X-Dealport-Signature': edgeSig },
+        body: customPayload,
+      });
+      assert.equal(goodHttp.status, 200);
+    } finally {
+      await new Promise((r) => watchServer.close(r));
+    }
+
+    // $0.00 `pollWhatChangedAndRoute` pull mode + CLI `--simulate`
+    const pollRes = await pollWhatChangedAndRoute({
+      days: 7,
+      apiKey: 'dp_test_watch',
+      baseUrl,
+      slackWebhookUrl: `${baseUrl}/__slack_webhook`,
+    });
+    assert.equal(pollRes.ok, true);
+    assert.equal(pollRes.cost_usd, 0);
+    assert.equal(pollRes.changes_count, 1);
+
+    const { stdout: simOut } = await execFileAsync(process.execPath, [
+      join(REPO_ROOT, 'starters/04-watch-webhook-slack-hubspot/index.mjs'),
+      '--simulate',
+      '--json',
+    ]);
+    assert.equal(JSON.parse(simOut).ok, true);
+    assert.ok(buildWatchSlackBlocks({ project_name: 'Empty', window_days: 7, event_type: 'test', delivery_id: 'd1', changes: [] }).blocks.length >= 4);
+  });
+
+  it('executes Python 3.10+ multi-agent starters (`python/` and companion scripts) in both keyless `--demo` and authenticated modes', async () => {
+    // 1. Keyless `--demo` mode with ZERO API key
+    const keylessEnv = {
+      PATH: process.env.PATH,
+      DP_API_URL: baseUrl,
+      DP_CONFIG_DIR: join(tempDir, 'empty-config-dir'),
+    };
+
+    const pyDemoPe = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'python/pe_buybox_agent.py'), '--demo', '--state', 'OH', '--json'],
+      { env: keylessEnv }
+    );
+    const parsedDemoPe = JSON.parse(pyDemoPe.stdout);
+    assert.equal(parsedDemoPe.status, 'demo_keyless_mcp_preview');
+    assert.equal(parsedDemoPe.matching_count, 4156);
+    assert.equal(parsedDemoPe.spent_usd, 0);
+
+    const pyDemoCre = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'python/cre_maturity_radar.py'), '--demo', '--state', 'NY', '--json'],
+      { env: keylessEnv }
+    );
+    assert.equal(JSON.parse(pyDemoCre.stdout).status, 'demo_keyless_mcp_preview');
+
+    const pyDemoCsv = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'python/crm_csv_enricher.py'), '--demo', '--json'],
+      { env: keylessEnv }
+    );
+    assert.equal(JSON.parse(pyDemoCsv.stdout).status, 'demo_keyless_csv_plan');
+
+    // 2. Authenticated runs across both `python/` and `starters/*/*.py`
     const pyEnv = { ...process.env, DP_API_KEY: 'dp_test_py', DP_API_URL: baseUrl };
 
     const pePy = await execFileAsync(
@@ -1192,16 +1526,26 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
       { env: pyEnv }
     );
     assert.equal(JSON.parse(csvPy.stdout).matched, 4);
+
+    const weeklyMd = join(tempDir, 'weekly-radar.md');
+    const weeklyPy = await execFileAsync(
+      'python3',
+      [join(REPO_ROOT, 'python/weekly_buybox_radar.py'), '--state', 'OH', '--limit', '2', '--out-md', weeklyMd, '--json'],
+      { env: pyEnv }
+    );
+    const parsedWeekly = JSON.parse(weeklyPy.stdout);
+    assert.equal(parsedWeekly.status, 'completed');
+    assert.equal(parsedWeekly.watch_changes.length, 1);
   });
 
   it('enforces Dealport V4 vocabulary, zero retired terms, zero em-dashes, and zero real PII/secrets across all files', () => {
     const walkFiles = (dir) => {
       const out = [];
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === '.git' || entry.name === 'node_modules') continue;
+        if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '__pycache__') continue;
         const full = join(dir, entry.name);
         if (entry.isDirectory()) out.push(...walkFiles(full));
-        else out.push(full);
+        else if (!entry.name.endsWith('.pyc')) out.push(full);
       }
       return out;
     };
@@ -1230,7 +1574,7 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     ].map((pat) => new RegExp(pat, 'i'));
 
     const allFiles = walkFiles(REPO_ROOT);
-    assert.ok(allFiles.length >= 20, `Expected >=20 repository files, found ${allFiles.length}`);
+    assert.ok(allFiles.length >= 30, `Expected >=30 repository files, found ${allFiles.length}`);
 
     for (const filePath of allFiles) {
       const rel = relative(REPO_ROOT, filePath).replaceAll('\\', '/');

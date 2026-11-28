@@ -7,14 +7,15 @@ Read [`AGENTS.md`](./AGENTS.md) for full Dealport V4 domain nouns (`Record`, `Pr
 ## Quick Commands
 
 ```bash
+# Run $0.00 keyless MCP demos right away (zero API key required)
+python3 python/pe_buybox_agent.py --demo --state OH --naics 238220
+npm run starter:watch -- --simulate --json
+
 # Authenticate once ($5.00 free starting balance at https://app.dealport.com/connect?tab=keys)
 npx dealport login --key dp_live_...
 
 # 1. PE & Search Fund Buy-Box Agent ($0.00 preview first)
 npm run starter:pe -- --preview-only --playbook starters/pe-buybox-agent/playbooks/commercial-hvac.json --state OH
-
-# Score candidates deterministically or via OpenAI / Anthropic tool-calling and write to a Dealport Project
-npm run starter:pe -- --playbook starters/pe-buybox-agent/playbooks/commercial-hvac.json --state OH --limit 5 --project "Ohio Commercial HVAC"
 
 # 2. CRE Loan-Maturity & 50-State Parcel Owner Radar ($0.00 building-owner quote first)
 npm run starter:cre -- --borough BK --min-units 20 --loan-due-by 2027 --loan-holder bank --project "Brooklyn 2027 Maturities"
@@ -22,6 +23,10 @@ npm run starter:cre -- --borough BK --min-units 20 --loan-due-by 2027 --loan-hol
 # 3. Zero-Waste Territory & CRM CSV Matcher + Cited Enricher ($0.00 250-row batch match + quote)
 npm run starter:csv -- --input starters/crm-csv-enricher/examples/sample-targets.csv --project "Q4 Territory Sync"
 
-# Run full deterministic E2E test suite
+# 4. Signed Project Watch Webhook Receiver & 7-Day Diff Router
+npm run starter:watch -- --poll-days 7 --categories leadership,license,filing
+
+# Run full deterministic Node.js & Python E2E suites
 npm test
+python3 -m unittest -v
 ```

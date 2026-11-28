@@ -1,0 +1,109 @@
+name: Scheduled Dealport Buy-Box & Watch Radar
+
+# Turnkey zero-server origination digest for PE funds, search funds, and CRE teams:
+# 1. Fork Dealport-HQ/dealport-starters
+# 2. Add DP_API_KEY ($5.00 free starting balance at https://app.dealport.com/connect?tab=keys)
+#    and optional SLACK_WEBHOOK_URL under Settings -> Secrets and variables -> Actions
+# 3. Trigger via "Run workflow" below, or uncomment the Monday schedule block!
+#    (If DP_API_KEY is not set yet, this workflow still succeeds for $0.00 using Dealport's
+#    keyless Streamable HTTP MCP preview_companies endpoint!)
+
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: 'Two-letter US state filter (e.g. OH, TX, FL, NC)'
+        required: false
+        default: 'OH'
+        type: string
+      naics:
+        description: 'Optional comma-separated 6-digit NAICS codes (blank uses Playbook default)'
+        required: false
+        default: ''
+        type: string
+      playbook:
+        description: 'Playbook JSON path'
+        required: false
+        default: 'starters/pe-buybox-agent/playbooks/commercial-hvac.json'
+        type: string
+      project_name:
+        description: 'Dealport Project name for $0.00 score persistence'
+        required: false
+        default: 'Weekly Buy-Box Radar'
+        type: string
+      days:
+        description: 'Lookback days for $0.00 watched-company what_changed diffs'
+        required: false
+        default: '7'
+        type: string
+      limit:
+        description: 'Candidate Records to score per run'
+        required: false
+        default: '5'
+        type: string
+      unlock_owners:
+        description: 'Unlock verified human owner contacts ($0.09 hit / $0.00 miss) within max_usd'
+        required: false
+        default: false
+        type: boolean
+      max_usd:
+        description: 'Hard plain-USD spend ceiling for this run'
+        required: false
+        default: '0.30'
+        type: string
+  # Uncomment to run automatically every Monday at 13:00 UTC (8:00 AM ET):
+  # schedule:
+  #   - cron: '0 13 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-radar:
+    name: Cited Buy-Box & 7-Day Watch Digest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Execute Dealport Buy-Box & Watch Digest
+        env:
+          DP_API_KEY: ${{ secrets.DP_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          INPUT_STATE: ${{ inputs.state || 'OH' }}
+          INPUT_NAICS: ${{ inputs.naics || '' }}
+          INPUT_PLAYBOOK: ${{ inputs.playbook || 'starters/pe-buybox-agent/playbooks/commercial-hvac.json' }}
+          INPUT_PROJECT: ${{ inputs.project_name || 'Weekly Buy-Box Radar' }}
+          INPUT_DAYS: ${{ inputs.days || '7' }}
+          INPUT_LIMIT: ${{ inputs.limit || '5' }}
+          INPUT_UNLOCK_OWNERS: ${{ inputs.unlock_owners && 'true' || 'false' }}
+          INPUT_MAX_USD: ${{ inputs.max_usd || '0.30' }}
+        run: |
+          ARGS=(
+            "--playbook" "$INPUT_PLAYBOOK"
+            "--state" "$INPUT_STATE"
+            "--project" "$INPUT_PROJECT"
+            "--days" "$INPUT_DAYS"
+            "--limit" "$INPUT_LIMIT"
+            "--max-usd" "$INPUT_MAX_USD"
+            "--out-md" "weekly-dealport-digest.md"
+          )
+          if [ -n "$INPUT_NAICS" ]; then
+            ARGS+=("--naics" "$INPUT_NAICS")
+          fi
+          if [ "$INPUT_UNLOCK_OWNERS" = "true" ]; then
+            ARGS+=("--unlock-owners")
+          fi
+          python3 python/weekly_buybox_radar.py "${ARGS[@]}"
+
+      - name: Upload cited Markdown digest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-dealport-digest
+          path: weekly-dealport-digest.md
+          retention-days: 30
