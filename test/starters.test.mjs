@@ -1892,6 +1892,99 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(pyFull.spent_usd, 0.2);
   });
 
+  it('validates notebooks/*.ipynb nbformat v4 JSON schema, Open in Colab badges, pre-executed live outputs, and Python AST syntax', async () => {
+    const expectedNotebooks = [
+      '01_market_sizing_and_llc_unmasking.ipynb',
+      '02_smb_rl_data_licensing_sourcing.ipynb',
+    ];
+    const readmeText = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+
+    for (const fileName of expectedNotebooks) {
+      const nbPath = join(REPO_ROOT, 'notebooks', fileName);
+      assert.equal(existsSync(nbPath), true, `Missing notebook: notebooks/${fileName}`);
+
+      const colabUrl = `https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/${fileName}`;
+      assert.equal(readmeText.includes(colabUrl), true, `README.md must link to Colab URL ${colabUrl}`);
+      assert.equal(
+        readmeText.includes('https://colab.research.google.com/assets/colab-badge.svg'),
+        true,
+        'README.md must include Open in Colab badge SVG'
+      );
+
+      const nb = JSON.parse(readFileSync(nbPath, 'utf8'));
+      assert.equal(nb.nbformat, 4, `${fileName} must use nbformat 4`);
+      assert.ok(Number.isInteger(nb.nbformat_minor) && nb.nbformat_minor >= 4, `${fileName} must have nbformat_minor >= 4`);
+      assert.equal(typeof nb.metadata, 'object');
+      assert.equal(nb.metadata?.kernelspec?.language, 'python');
+      assert.equal(nb.metadata?.colab?.name, fileName);
+      assert.equal(Array.isArray(nb.cells), true);
+      assert.ok(nb.cells.length >= 8, `${fileName} should contain >= 8 structured markdown/code cells`);
+
+      const cellIds = new Set();
+      let executedCodeCells = 0;
+      let displayTableCount = 0;
+
+      // Top cell must contain the Open in Colab badge pointing to this exact notebook
+      assert.equal(nb.cells[0].cell_type, 'markdown');
+      const introText = nb.cells[0].source.join('');
+      assert.equal(introText.includes(colabUrl), true, `${fileName} first cell must link to ${colabUrl}`);
+      assert.equal(
+        introText.includes('https://colab.research.google.com/assets/colab-badge.svg'),
+        true,
+        `${fileName} first cell must render colab-badge.svg`
+      );
+
+      for (const cell of nb.cells) {
+        assert.equal(typeof cell.id, 'string');
+        assert.ok(cell.id.length >= 3);
+        assert.equal(cellIds.has(cell.id), false, `Duplicate cell id ${cell.id} in ${fileName}`);
+        cellIds.add(cell.id);
+        assert.ok(cell.cell_type === 'markdown' || cell.cell_type === 'code');
+        assert.equal(typeof cell.metadata, 'object');
+        assert.equal(Array.isArray(cell.source), true);
+        assert.ok(cell.source.length >= 1);
+
+        if (cell.cell_type === 'code') {
+          assert.ok(Number.isInteger(cell.execution_count) && cell.execution_count >= 1, `Code cell ${cell.id} must be pre-executed`);
+          assert.equal(Array.isArray(cell.outputs), true);
+          assert.ok(cell.outputs.length >= 1, `Pre-executed code cell ${cell.id} must have saved outputs`);
+          executedCodeCells += 1;
+
+          for (const out of cell.outputs) {
+            assert.notEqual(out.output_type, 'error', `Notebook ${fileName} cell ${cell.id} contains an error output`);
+            if (out.output_type === 'display_data' || out.output_type === 'execute_result') {
+              assert.equal(typeof out.data, 'object');
+              if (out.data['text/html'] || out.data['text/markdown']) {
+                displayTableCount += 1;
+              }
+            } else if (out.output_type === 'stream') {
+              assert.equal(typeof out.name, 'string');
+              assert.equal(Array.isArray(out.text), true);
+            }
+          }
+        }
+      }
+
+      assert.ok(executedCodeCells >= 5, `${fileName} must have >= 5 pre-executed code cells`);
+      assert.ok(displayTableCount >= 3, `${fileName} must include >= 3 rendered live summary tables`);
+    }
+
+    // Verify all code cells across both notebooks parse cleanly under Python 3 AST
+    await execFileAsync('python3', [
+      '-c',
+      [
+        'import ast, json, pathlib',
+        'root = pathlib.Path(r"' + join(REPO_ROOT, 'notebooks').replaceAll('\\', '\\\\') + '")',
+        'for p in sorted(root.glob("*.ipynb")):',
+        '    nb = json.loads(p.read_text(encoding="utf-8"))',
+        '    for c in nb["cells"]:',
+        '        if c["cell_type"] == "code":',
+        '            src = "\\n".join(l.rstrip("\\n") for l in c["source"] if not l.lstrip().startswith("!"))',
+        '            ast.parse(src, filename=f"{p.name}:{c[\'id\']}")',
+      ].join('\n'),
+    ]);
+  });
+
   it('enforces Dealport V4 vocabulary, zero retired terms, zero em-dashes, and zero real PII/secrets across all files', () => {
     const walkFiles = (dir) => {
       const out = [];

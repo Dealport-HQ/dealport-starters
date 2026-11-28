@@ -1089,6 +1089,69 @@ class DealportPythonStartersTest(unittest.TestCase):
             "emorales@broadstreet.example.com",
         )
 
+    def test_05_colab_jupyter_notebooks_schema_and_v4_invariants(self) -> None:
+        """Verifies notebooks/*.ipynb nbformat v4 schema, AST syntax, pre-executed live outputs, Colab badges, and V4 rates."""
+        import ast
+
+        notebooks_dir = REPO_ROOT / "notebooks"
+        expected = [
+            "01_market_sizing_and_llc_unmasking.ipynb",
+            "02_smb_rl_data_licensing_sourcing.ipynb",
+        ]
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+        for name in expected:
+            nb_path = notebooks_dir / name
+            self.assertTrue(nb_path.is_file(), f"Missing {nb_path}")
+            raw = nb_path.read_text(encoding="utf-8")
+            self.assertNotIn("\u2014", raw)
+            self.assertNotIn("Deal" + "Port", raw)
+
+            colab_url = f"https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/{name}"
+            self.assertIn(colab_url, readme_text)
+
+            nb = json.loads(raw)
+            self.assertEqual(nb.get("nbformat"), 4)
+            self.assertGreaterEqual(nb.get("nbformat_minor", 0), 4)
+            cells = nb.get("cells") or []
+            self.assertGreaterEqual(len(cells), 8)
+            self.assertIn(colab_url, "".join(cells[0].get("source") or []))
+
+            code_cells = [c for c in cells if c.get("cell_type") == "code"]
+            self.assertGreaterEqual(len(code_cells), 5)
+            for cell in code_cells:
+                self.assertIsInstance(cell.get("execution_count"), int)
+                self.assertGreaterEqual(cell["execution_count"], 1)
+                outputs = cell.get("outputs") or []
+                self.assertGreaterEqual(len(outputs), 1)
+                for out in outputs:
+                    self.assertNotEqual(out.get("output_type"), "error")
+                code_text = "\n".join(
+                    line.rstrip("\n")
+                    for line in (cell.get("source") or [])
+                    if not line.lstrip().startswith("!")
+                )
+                ast.parse(code_text, filename=f"{name}:{cell.get('id')}")
+
+        nb01_text = (notebooks_dir / expected[0]).read_text(encoding="utf-8")
+        self.assertIn("lookup_property", nb01_text)
+        self.assertIn("$0.03", nb01_text)
+        self.assertIn("resolve_llc_owner", nb01_text)
+        self.assertIn("$0.09", nb01_text)
+        self.assertIn("DealportClient", nb01_text)
+
+        nb02_text = (notebooks_dir / expected[1]).read_text(encoding="utf-8")
+        for category in (
+            "Precision CNC & CAD/CAM Machine Shops",
+            "Testing, Inspection & Certification Labs",
+            "Architecture, Engineering & Takeoff Firms",
+            "Diagnostic & Dental Practices",
+            "Wholesale/Import Freight Operators",
+        ):
+            self.assertIn(category, nb02_text)
+        self.assertIn("avery_reach_out", nb02_text)
+        self.assertIn("$0.02", nb02_text)
+
 
 if __name__ == "__main__":
     unittest.main()

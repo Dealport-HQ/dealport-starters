@@ -1,9 +1,11 @@
 # Dealport Origination Starter Kits
 
 [![CI](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml/badge.svg)](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml)
+[![Open Notebook 01 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/01_market_sizing_and_llc_unmasking.ipynb)
+[![Open Notebook 02 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/02_smb_rl_data_licensing_sourcing.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-Official open-source **Dealport** V4 (`v0.1.7`, **`47` MCP tools**) origination starter kits: **5 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
+Official open-source **Dealport** V4 (`v0.1.7`, **`47` MCP tools**) origination starter kits: **1-Click Google Colab & Jupyter Notebooks** (`notebooks/`), **5 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
 
 **[Dealport](https://dealport.com)** is the SMB knowledge layer for agents and humans: **28M+ US private companies**, **160M+ US property parcels**, commercial buildings, primary LMM public filings, and the verified human principals behind them, with primary public-filing citations (`filed`, `observed`, `estimate`).
 
@@ -14,6 +16,17 @@ Every new Dealport account starts with a **$5.00 free USD balance** at **[app.de
 - **n8n Community Node (`usableAsTool: true`):** [github.com/Dealport-HQ/n8n-nodes-dealport](https://github.com/Dealport-HQ/n8n-nodes-dealport)
 - **AI Bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
 - **Documentation & Rate Card:** [dealport.com/docs](https://dealport.com/docs)
+
+---
+
+## 1-Click Google Colab & Jupyter Notebooks (`notebooks/`)
+
+Run live `$0.00` keyless US market sizing and LMM public-filing discovery in `< 2 seconds` in your browser (zero `pip install` wait via Python stdlib `urllib.request`), with pre-executed live output tables rendered right on GitHub and optional `DP_API_KEY` cells (`os.environ` / `google.colab.userdata`) for parcel, LLC principal, and **Avery** workflows:
+
+| Notebook | Launch in Browser | `$0.00` Keyless Step 1 (Pre-Executed Live) | Opt-In `DP_API_KEY` Step 2 |
+| --- | --- | --- | --- |
+| **[`01_market_sizing_and_llc_unmasking.ipynb`](./notebooks/01_market_sizing_and_llc_unmasking.ipynb)** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/01_market_sizing_and_llc_unmasking.ipynb) | Sizes multi-state US private-company buy-boxes (`preview_companies`) and LMM public filings (`preview_market_records`) across NAICS codes and states in `< 2s`. | `list_blocklist` (`$0.00`), 50-state parcel deed lookup (`lookup_property`, `$0.03`/parcel), SOS LLC unmasking (`resolve_llc_owner`, `$0.09` verified hit / `$0.00` miss), and `DealportClient` SDK quickstart. |
+| **[`02_smb_rl_data_licensing_sourcing.ipynb`](./notebooks/02_smb_rl_data_licensing_sourcing.ipynb)** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/02_smb_rl_data_licensing_sourcing.ipynb) | Sizes 5 physical-world RL & robotics dataset verticals across all 50 US states (`15-150` employee independent operators: CNC/CAD-CAM shops, testing labs, A&E takeoff firms, diagnostic/dental practices, freight operators) + `permit`/`manifest`/`contract` filings. | Enforces `--max-spend-usd` budget guard, filters out `info@`/`sales@` role mailboxes, unmasks facility deeds + human principals (`lookup_property` + `resolve_llc_owner` + `find_owner`), and queues double-opt-in commercial outreach via **Avery** (`avery_reach_out`, `$0.02`/email). |
 
 ---
 
