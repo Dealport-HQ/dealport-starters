@@ -1,18 +1,21 @@
 # Dealport Origination Starter Kits
 
+[![Install in Cursor](https://img.shields.io/badge/Install_in-Cursor-000000?logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=dealport&config=eyJ1cmwiOiJodHRwczovL2FwcC5kZWFscG9ydC5jb20vYXBpL21jcCJ9)
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF)](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22dealport%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapp.dealport.com%2Fapi%2Fmcp%22%7D)
+[![Dealport v0.1.10](https://img.shields.io/badge/dealport-v0.1.10-0f766e)](https://github.com/Dealport-HQ/dealport)
 [![CI](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml/badge.svg)](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml)
 [![Open Notebook 01 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/01_market_sizing_and_llc_unmasking.ipynb)
 [![Open Notebook 02 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/02_smb_rl_data_licensing_sourcing.ipynb)
 [![Open Notebook 03 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/03_founder_succession_and_facility_screening.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-Official open-source **Dealport** V4 (`v0.1.7`, **`47` MCP tools**) origination starter kits: **1-Click Google Colab & Jupyter Notebooks** (`notebooks/`), **6 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
+Official open-source **Dealport** V4 (`v0.1.10`, **`47` MCP tools**) origination starter kits: **1-Click Google Colab & Jupyter Notebooks** (`notebooks/`), **6 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
 
 **[Dealport](https://dealport.com)** is the SMB knowledge layer for agents and humans: **28M+ US private companies**, **160M+ US property parcels**, commercial buildings, primary LMM public filings, and the verified human principals behind them, with primary public-filing citations (`filed`, `observed`, `estimate`).
 
 Every new Dealport account starts with a **$5.00 free USD balance** at **[app.dealport.com/connect?tab=keys](https://app.dealport.com/connect?tab=keys)** and pays per action in plain USD. You can also run `--preview` or `--demo` right away with **zero API key** (`$0.00`) against `https://app.dealport.com/api/mcp`.
 
-- **Official CLI, SDKs & Remote MCP (`v0.1.7`):** [github.com/Dealport-HQ/dealport](https://github.com/Dealport-HQ/dealport)
+- **Official CLI, SDKs & Remote MCP (`v0.1.10`):** [github.com/Dealport-HQ/dealport](https://github.com/Dealport-HQ/dealport)
 - **RevOps Pack (Clay, Sheets, Airtable, Make, Zapier):** [github.com/Dealport-HQ/dealport-revops](https://github.com/Dealport-HQ/dealport-revops)
 - **n8n Community Node (`usableAsTool: true`):** [github.com/Dealport-HQ/n8n-nodes-dealport](https://github.com/Dealport-HQ/n8n-nodes-dealport)
 - **AI Bootstrap (`llms.txt`):** [app.dealport.com/llms.txt](https://app.dealport.com/llms.txt)
@@ -173,7 +176,7 @@ npm run starter:succession -- \
 
 ---
 
-## Dealport V4 `v0.1.7` Remote MCP Catalog (`47` Tools)
+## Dealport V4 `v0.1.10` Remote MCP Catalog (`47` Tools)
 
 Dealport's Streamable HTTP MCP server (`https://app.dealport.com/api/mcp`) exposes **`47` tools** across 8 origination surfaces:
 
@@ -200,10 +203,11 @@ Dealport's Streamable HTTP MCP server (`https://app.dealport.com/api/mcp`) expos
 
 ---
 
-## AI Coding Agent Setup (Claude Code, Cursor, Codex)
+## AI Coding Agent Setup (Claude Code, Cursor, VS Code, Windsurf, Zed, Codex)
 
 Opening this repository in an AI coding environment gives your agent direct access to Dealport MCP (`47` tools) and V4 origination guardrails:
 
+- **1-Click Cursor & VS Code MCP Install:** Use the **[Install in Cursor](https://cursor.com/install-mcp?name=dealport&config=eyJ1cmwiOiJodHRwczovL2FwcC5kZWFscG9ydC5jb20vYXBpL21jcCJ9)** and **[Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%7B%22name%22%3A%22dealport%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fapp.dealport.com%2Fapi%2Fmcp%22%7D)** badges at the top of this README, or connect Windsurf (`serverUrl: "https://app.dealport.com/api/mcp"`) and Zed (`context_servers.dealport.url`).
 - **`.mcp.json` & `.cursor/mcp.json`:** Preconfigured for Dealport's Remote Streamable HTTP MCP server (`https://app.dealport.com/api/mcp`).
 - **`CLAUDE.md` & `AGENTS.md`:** Enforces `$0.00` preview/quote-first workflows (`previewCompanies`, `previewMarketRecords`), `listBlocklist` anti-collision checks, primary public-filing citations (`filed | observed | estimate`), and explicit `--max-usd` / `--max-spend-usd` caps.
 - **`context7.json`:** Indexing manifest and retrieval rules for Context7-enabled IDEs.
