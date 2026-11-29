@@ -8,6 +8,8 @@ Read [`AGENTS.md`](./AGENTS.md) for full Dealport V4 domain nouns (`Record`, `Pr
 
 ```bash
 # Run $0.00 keyless MCP demos right away (zero API key required)
+npm run starter:succession -- --demo --state OH --query "precision machining"
+python3 python/06_founder_succession_site_screener.py --demo --state OH --query "precision machining"
 npm run starter:unmask -- --preview --state OH
 python3 python/05_llc_parcel_unmasker.py --preview --state OH
 python3 python/pe_buybox_agent.py --demo --state OH --naics 238220
@@ -30,6 +32,9 @@ npm run starter:watch -- --poll-days 7 --categories leadership,license,filing
 
 # 5. LLC, 50-State Parcel & LMM Filings Unmasker
 npm run starter:unmask -- --state OH --record-type contract --limit 5 --project "Ohio LMM Contracts" --max-spend-usd 0.85
+
+# 6. 20+ Year Founder Succession & Facility Site Screener
+npm run starter:succession -- --state OH --query "precision machining" --founded-before 2006 --limit 3 --project "Ohio 20+ Yr Machining" --max-spend-usd 0.42
 
 # Run full deterministic Node.js & Python E2E suites
 npm test

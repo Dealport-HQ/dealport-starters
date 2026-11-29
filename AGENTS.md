@@ -1,6 +1,6 @@
 # Dealport V4 Origination Starter Kits - Agent Instructions
 
-This repository provides **five** production-grade **Dealport** V4 (`v0.1.7`, `47` MCP tools) origination starter kits for Node.js 20+ (`dealport@^0.1.5` + Streamable HTTP MCP), a zero-dependency **Python 3.10+ Multi-Agent Starter Suite** (`python/`), and a turnkey GitHub Actions weekly buy-box, LMM filings & `what_changed` radar.
+This repository provides **six** production-grade **Dealport** V4 (`v0.1.7`, `47` MCP tools) origination starter kits for Node.js 20+ (`dealport@^0.1.5` + Streamable HTTP MCP), a zero-dependency **Python 3.10+ Multi-Agent Starter Suite** (`python/`), and a turnkey GitHub Actions weekly buy-box, LMM filings & `what_changed` radar.
 
 ## Dealport MCP Connection (`47` Tools)
 
@@ -49,7 +49,9 @@ This repository provides **five** production-grade **Dealport** V4 (`v0.1.7`, `4
    Zero-dependency Node 20+ / Vercel / Cloudflare Workers / AWS Lambda receiver verifying `X-Dealport-Signature` (`HMAC-SHA256`), deduplicating deliveries, and routing 7-day cited Project watch changes into Slack Block Kit cards + HubSpot CRM Company Timeline Notes.
 5. **`starters/05-llc-parcel-and-filings-unmasker/`** (`npm run starter:unmask -- ...` or `python3 python/05_llc_parcel_unmasker.py ...`):
    End-to-end LMM filings (`preview_market_records` + `search_market_records` across `contract`, `manifest`, `permit`, `filing`, `tax_document`), 50-state parcel lookup (`lookup_property`), SOS LLC-to-human principal unmasking (`resolve_llc_owner`), warm social/alumni connection check (`find_connection`), and Dealport `Project` writeback (`create_project` + `add_to_project` + `annotate_companies`) under `--max-spend-usd`.
-6. **`.github/workflows/scheduled-buybox-radar.yml`** (`python3 python/weekly_buybox_radar.py ...`):
+6. **`starters/06-founder-succession-and-site-screener/`** (`npm run starter:succession -- ...` or `python3 python/06_founder_succession_site_screener.py ...`):
+   4-stage industrial/commercial succession & physical-plant pipeline: `$0.00` `preview_companies` (`founded_before=2006`, `exclude_franchises=true`), `$0.00` `preview_market_records` (`hiring_signal` `rec_hir_*` + `news_signal` `rec_nws_*`), `$0.01` `Record` with `$0.00` `include_site=1` facility screening (USGS elevation, FEMA flood zone, EPA Superfund/LUST, Overture footprint, OpenInfraMap substation kV) + `$0.03` `lookup_property`, and `$0.09` hit / `$0.00` miss `resolve_llc_owner` / `find_owner` with Dealport `Project` writeback under `--max-spend-usd`.
+7. **`.github/workflows/scheduled-buybox-radar.yml`** (`python3 python/weekly_buybox_radar.py ...`):
    Turnkey fork-and-run GitHub Action producing a weekly cited buy-box, LMM filings preview & 7-day `what_changed` digest (`$0.00` diffs) in GitHub Job Summaries and Slack.
 
 ## Verification

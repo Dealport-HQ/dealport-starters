@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { DEFAULT_BASE_URL, Dealport, MCP_SERVER_URL } from 'dealport';
 import { runLlcParcelFilingsUnmasker } from '../starters/05-llc-parcel-and-filings-unmasker/index.mjs';
+import { runFounderSuccessionSiteScreener } from '../starters/06-founder-succession-and-site-screener/index.mjs';
 import { runPeBuyboxAgent } from '../starters/pe-buybox-agent/index.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -122,7 +123,7 @@ export async function runLiveZeroDollarSmoke() {
   );
   assert.equal(pyStarter05.spent_usd, 0);
 
-  // 4. Node Starter 5 `--preview` & Starter 1 `--preview-only` live $0.00 execution
+  // 4. Node Starter 5 `--preview`, Starter 6 `--demo`, & Starter 1 `--preview-only` live $0.00 execution
   const nodeStarter05 = await runLlcParcelFilingsUnmasker({
     preview: true,
     state: 'OH',
@@ -131,6 +132,20 @@ export async function runLiveZeroDollarSmoke() {
   assert.equal(nodeStarter05.status, 'preview_only');
   assert.ok(nodeStarter05.signal_discovery.market_records_matching > 0);
   assert.equal(nodeStarter05.spent_usd, 0);
+
+  const nodeStarter06 = await runFounderSuccessionSiteScreener({
+    demo: true,
+    state: 'OH',
+    query: 'precision machining',
+    foundedBefore: 2006,
+    excludeFranchises: true,
+    baseUrl: DEFAULT_BASE_URL,
+  });
+  assert.equal(nodeStarter06.status, 'preview_only');
+  assert.ok(nodeStarter06.stage1_succession_sizing.companies_matching > 0);
+  assert.ok(nodeStarter06.stage2_open_web_signals.hiring_signals_matching > 0);
+  assert.ok(nodeStarter06.stage2_open_web_signals.news_signals_matching > 0);
+  assert.equal(nodeStarter06.spent_usd, 0);
 
   const previewOutcome = await runPeBuyboxAgent({
     previewOnly: true,
@@ -153,6 +168,9 @@ export async function runLiveZeroDollarSmoke() {
     python_keyless_demo_matching_count: pyDemo.matching_count,
     starter_05_oh_market_records_matching: nodeStarter05.signal_discovery.market_records_matching,
     starter_05_by_record_type: nodeStarter05.signal_discovery.by_record_type,
+    starter_06_oh_succession_matching: nodeStarter06.stage1_succession_sizing.companies_matching,
+    starter_06_hiring_signals: nodeStarter06.stage2_open_web_signals.hiring_signals_matching,
+    starter_06_news_signals: nodeStarter06.stage2_open_web_signals.news_signals_matching,
     preview_status: previewOutcome.status,
     cost_usd: 0,
   };

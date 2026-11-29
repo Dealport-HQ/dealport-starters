@@ -2,7 +2,7 @@
   "name": "dealport-starters",
   "version": "0.3.0",
   "type": "module",
-  "description": "Official Dealport V4 v0.1.7 origination starter kits (5 Node.js 20+ kits & Python 3.10+ multi-agent suite across 47 MCP tools): PE buy-box agent, CRE loan-maturity & parcel radar, CRM CSV matcher & enricher, HMAC-signed Project watch webhook router, and LLC, 50-state parcel & LMM filings unmasker.",
+  "description": "Official Dealport V4 v0.1.7 origination starter kits (6 Node.js 20+ kits & Python 3.10+ multi-agent suite across 47 MCP tools): PE buy-box agent, CRE loan-maturity & parcel radar, CRM CSV matcher & enricher, HMAC-signed Project watch webhook router, LLC/50-state parcel/LMM filings unmasker, and 20+ year founder succession & facility site screener.",
   "license": "MIT",
   "author": "Dealport <support@dealport.com>",
   "homepage": "https://dealport.com/docs",
@@ -49,6 +49,8 @@
     "starter:watch": "node starters/04-watch-webhook-slack-hubspot/index.mjs",
     "starter:unmask": "node starters/05-llc-parcel-and-filings-unmasker/index.mjs",
     "starter:05": "node starters/05-llc-parcel-and-filings-unmasker/index.mjs",
+    "starter:succession": "node starters/06-founder-succession-and-site-screener/index.mjs",
+    "starter:06": "node starters/06-founder-succession-and-site-screener/index.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
     "test:py": "python3 -m unittest -v",
     "test": "node --test test/starters.test.mjs"

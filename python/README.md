@@ -9,6 +9,9 @@ Every starter works **right away with zero API key** via `--preview` / `--demo` 
 ## 10-Second Keyless Demo (`$0.00`, Zero API Key Required)
 
 ```bash
+# 0. Starter 06: Size 20+ yr non-franchise succession operators + live rec_hir_* & rec_nws_* filings ($0.00)
+python3 python/06_founder_succession_site_screener.py --demo --state OH --query "precision machining"
+
 # 1. Starter 05: Size LMM primary filings, contracts, manifests, tax docs & permits live via MCP ($0.00)
 python3 python/05_llc_parcel_unmasker.py --preview --state OH
 
@@ -74,6 +77,16 @@ python3 python/05_llc_parcel_unmasker.py \
   --project "Ohio LMM Contracts & Industrial Parcels" \
   --max-spend-usd 0.85 \
   --out-md unmasker-brief.md
+
+# 6. 20+ Year Founder Succession & Facility Site Screener (founded_before=2006 + include_site=1 + lookup_property + resolve_llc_owner)
+python3 python/06_founder_succession_site_screener.py \
+  --state OH \
+  --query "precision machining" \
+  --founded-before 2006 \
+  --limit 3 \
+  --project "Ohio 20+ Yr Machining Succession" \
+  --max-spend-usd 0.50 \
+  --out-md succession-brief.md
 ```
 
 ---

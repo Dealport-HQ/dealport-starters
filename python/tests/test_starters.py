@@ -30,7 +30,9 @@ from python import (  # noqa: E402
     build_crewai_tools,
     build_langchain_tools,
     build_openai_tools,
+    run_founder_succession_site_screener,
     run_llc_parcel_unmasker,
+    summarize_site_intelligence,
 )
 from python.cre_maturity_radar import run_cre_maturity_radar  # noqa: E402
 from python.crm_csv_enricher import MATCH_BATCH_SIZE, run_crm_csv_enricher  # noqa: E402
@@ -127,6 +129,20 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
+            if parsed.path == "/api/v1/companies/preview":
+                has_succession = "founded_before" in qs
+                self._send_json(
+                    200,
+                    {
+                        "matching_count": 24 if has_succession else 842,
+                        "tam_gate_passed": not has_succession,
+                        "sample": [{"id": UUID_BUCKEYE, "name": "Buckeye Climate Control LLC", "city": "Columbus", "state": qs.get("state") or "OH", "independent": True}],
+                        "cost_usd": 0,
+                        "board_url": "https://app.dealport.com/find?state=OH",
+                    },
+                )
+                return
+
             if parsed.path == "/api/v1/companies":
                 limit = int(qs.get("limit") or 10)
                 rows = [
@@ -166,6 +182,49 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
 
             if parsed.path == "/api/v1/records":
                 if qs.get("preview") == "1":
+                    rec_t = qs.get("record_type") or ""
+                    if rec_t == "hiring_signal":
+                        self._send_json(
+                            200,
+                            {
+                                "total_matching": 11,
+                                "by_record_type": {"hiring_signal": 11},
+                                "sample": [
+                                    {
+                                        "id": "rec_hir_oh_001",
+                                        "record_type": "hiring_signal",
+                                        "subtype": "executive_succession_hire",
+                                        "entity_name": "BUCKEYE CLIMATE CONTROL LLC",
+                                        "state": "OH",
+                                        "filed_on": "2026-11-20",
+                                        "title": "CFO & VP Operations Succession Search - BUCKEYE CLIMATE CONTROL LLC",
+                                    }
+                                ],
+                                "cost_usd": 0,
+                            },
+                        )
+                        return
+                    if rec_t == "news_signal":
+                        self._send_json(
+                            200,
+                            {
+                                "total_matching": 205,
+                                "by_record_type": {"news_signal": 205},
+                                "sample": [
+                                    {
+                                        "id": "rec_nws_oh_001",
+                                        "record_type": "news_signal",
+                                        "subtype": "eda_expansion_announcement",
+                                        "entity_name": "GENT MACHINE CO",
+                                        "state": "OH",
+                                        "filed_on": "2026-11-22",
+                                        "title": "48,000 Sqft Precision Machining Plant Modernization - GENT MACHINE CO",
+                                    }
+                                ],
+                                "cost_usd": 0,
+                            },
+                        )
+                        return
                     self._send_json(
                         200,
                         {
@@ -253,6 +312,7 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
 
             if parsed.path.startswith("/api/v1/records/"):
                 rec_id = parsed.path[len("/api/v1/records/") :]
+                include_site = qs.get("include_site") == "1"
                 basis = "observed" if rec_id == UUID_RIVERFRONT else "filed"
                 rev = 4100000 if rec_id == UUID_RIVERFRONT else 6200000
                 emp = 22 if rec_id == UUID_RIVERFRONT else 38
@@ -260,6 +320,49 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                     "https://elicense.ohio.example.com/mech-4412"
                     if rec_id == UUID_RIVERFRONT
                     else "https://businesssearch.ohiosos.gov/example-1001"
+                )
+                addr_obj = (
+                    {"street": "1400 Industrial Pkwy", "city": "Cleveland", "state": "OH", "zip": "44135"}
+                    if rec_id == UUID_RIVERFRONT
+                    else {"street": "500 W Broad St", "city": "Columbus", "state": "OH", "zip": "43215"}
+                )
+                site_payload = (
+                    {
+                        "site_intelligence": {
+                            "scope": "point_measurement",
+                            "elevation_m": 242,
+                            "facility_footprint_sqft": 48000,
+                            "building_height_m": 9.4,
+                            "building_floors": 1,
+                            "building_class": "industrial",
+                            "in_floodplain": False,
+                            "flood_zone": "X",
+                            "nearest_substation_m": 620,
+                            "nearest_substation_kv": 138,
+                            "water_service": True,
+                            "sewer_service": True,
+                            "in_opportunity_zone": False,
+                            "nearest_superfund_m": 3400,
+                            "nearest_brownfield_m": 1850,
+                            "open_lust_1km_count": 0,
+                            "measurements": {
+                                "usgs_elevation_m": {
+                                    "value": 242,
+                                    "unit": "m",
+                                    "status": "ok",
+                                    "source_url": "https://epqs.nationalmap.gov/v1/json",
+                                },
+                                "nfhl_flood_zone": {
+                                    "value": "X",
+                                    "unit": None,
+                                    "status": "ok",
+                                    "source_url": "https://hazards.fema.gov/gis/nfhl/rest/services",
+                                },
+                            },
+                        }
+                    }
+                    if include_site
+                    else {}
                 )
                 self._send_json(
                     200,
@@ -274,6 +377,8 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                             ),
                             "summary": "Commercial HVAC contractor with preventative maintenance service agreement coverage, chiller, and boiler maintenance.",
                             "website": "https://buckeyeclimate.example.com",
+                            "address": addr_obj,
+                            **site_payload,
                             "facts": [
                                 {"kind": "revenue", "value": rev, "basis": basis, "source": {"name": "State Filing", "url": src_url}},
                                 {"kind": "employees", "value": emp, "basis": basis, "source": {"name": "State Filing", "url": src_url}},
@@ -514,8 +619,43 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                     tool_name = ((body or {}).get("params") or {}).get("name")
                     args = ((body or {}).get("params") or {}).get("arguments") or {}
                     if tool_name == "preview_market_records":
-                        mkt_json = json.dumps(
-                            {
+                        rt = args.get("record_type") or ""
+                        if rt == "hiring_signal":
+                            mkt_obj = {
+                                "total_matching": 11,
+                                "by_record_type": {"hiring_signal": 11},
+                                "sample": [
+                                    {
+                                        "id": "rec_hir_oh_001",
+                                        "record_type": "hiring_signal",
+                                        "subtype": "executive_succession_hire",
+                                        "entity_name": "BUCKEYE CLIMATE CONTROL LLC",
+                                        "state": "OH",
+                                        "filed_on": "2026-11-20",
+                                        "title": "CFO & VP Operations Succession Search - BUCKEYE CLIMATE CONTROL LLC",
+                                    }
+                                ],
+                                "cost_usd": 0,
+                            }
+                        elif rt == "news_signal":
+                            mkt_obj = {
+                                "total_matching": 205,
+                                "by_record_type": {"news_signal": 205},
+                                "sample": [
+                                    {
+                                        "id": "rec_nws_oh_001",
+                                        "record_type": "news_signal",
+                                        "subtype": "eda_expansion_announcement",
+                                        "entity_name": "GENT MACHINE CO",
+                                        "state": "OH",
+                                        "filed_on": "2026-11-22",
+                                        "title": "48,000 Sqft Precision Machining Plant Modernization - GENT MACHINE CO",
+                                    }
+                                ],
+                                "cost_usd": 0,
+                            }
+                        else:
+                            mkt_obj = {
                                 "total_matching": 152,
                                 "by_record_type": {
                                     "contract": 46,
@@ -538,15 +678,16 @@ def _make_handler(state: _MockDealportState) -> type[BaseHTTPRequestHandler]:
                                 ],
                                 "cost_usd": 0,
                             }
-                        )
+                        mkt_json = json.dumps(mkt_obj)
                         self._send_sse(
                             {"jsonrpc": "2.0", "id": body.get("id", 1), "result": {"content": [{"type": "text", "text": mkt_json}]}}
                         )
                         return
+                    is_succession = args.get("founded_before") is not None
                     text_json = json.dumps(
                         {
-                            "matching_count": 4156,
-                            "tam_gate_passed": True,
+                            "matching_count": 10 if is_succession else 4156,
+                            "tam_gate_passed": not is_succession,
                             "sample": [
                                 {
                                     "id": UUID_BUCKEYE,
@@ -1097,6 +1238,7 @@ class DealportPythonStartersTest(unittest.TestCase):
         expected = [
             "01_market_sizing_and_llc_unmasking.ipynb",
             "02_smb_rl_data_licensing_sourcing.ipynb",
+            "03_founder_succession_and_facility_screening.ipynb",
         ]
         readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
@@ -1151,6 +1293,92 @@ class DealportPythonStartersTest(unittest.TestCase):
             self.assertIn(category, nb02_text)
         self.assertIn("avery_reach_out", nb02_text)
         self.assertIn("$0.02", nb02_text)
+
+        nb03_text = (notebooks_dir / expected[2]).read_text(encoding="utf-8")
+        self.assertIn("founded_before", nb03_text)
+        self.assertIn("exclude_franchises", nb03_text)
+        self.assertIn("hiring_signal", nb03_text)
+        self.assertIn("news_signal", nb03_text)
+        self.assertIn("rec_hir_", nb03_text)
+        self.assertIn("rec_nws_", nb03_text)
+        self.assertIn("include_site", nb03_text)
+
+    def test_06_starter_06_founder_succession_and_site_screener(self) -> None:
+        """Verifies Starter 06 keyless $0.00 succession + hiring/news preview, DEALPORT_API_KEY, include_site=1, parcels, LLC unmasking & Project writeback."""
+        empty_cfg = str(Path(self.temp_dir.name) / "no-creds-06")
+        clean_env = {"PATH": "/usr/bin:/bin", "DP_API_URL": self.base_url, "DP_CONFIG_DIR": empty_cfg}
+
+        demo_proc = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "python" / "06_founder_succession_site_screener.py"),
+                "--demo",
+                "--state",
+                "OH",
+                "--query",
+                "precision machining",
+                "--json",
+            ],
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        demo = json.loads(demo_proc.stdout)
+        self.assertEqual(demo["status"], "preview_only")
+        self.assertTrue(demo["keyless"])
+        self.assertEqual(demo["spent_usd"], 0.0)
+        self.assertEqual(demo["stage1_succession_sizing"]["companies_matching"], 10)
+        self.assertEqual(demo["stage1_succession_sizing"]["founded_before"], 2006)
+        self.assertTrue(demo["stage1_succession_sizing"]["exclude_franchises"])
+        self.assertEqual(demo["stage2_open_web_signals"]["hiring_signals_matching"], 11)
+        self.assertEqual(demo["stage2_open_web_signals"]["news_signals_matching"], 205)
+
+        with self.assertRaises(ValueError):
+            run_founder_succession_site_screener(state="OH", api_key="dp_test", base_url=self.base_url)
+
+        norm_site = summarize_site_intelligence({"elevation_m": 242, "facility_footprint_sqft": 48000, "flood_zone": "X", "in_floodplain": False})
+        self.assertTrue(norm_site["available"])
+        self.assertEqual(norm_site["elevation_ft"], 794)
+
+        brief_md = Path(self.temp_dir.name) / "succession-brief.md"
+        brief_json = Path(self.temp_dir.name) / "succession-brief.json"
+        full = run_founder_succession_site_screener(
+            state="OH",
+            query="commercial HVAC",
+            founded_before=2006,
+            exclude_franchises=True,
+            limit=3,
+            addresses=["99999 Nonexistent Way"],
+            project_name="Ohio 20+ Yr Succession",
+            max_spend_usd=0.65,
+            out_md_path=brief_md,
+            out_json_path=brief_json,
+            env={"DEALPORT_API_KEY": "dp_test_env_py", "DP_API_URL": self.base_url},
+            config_dir=empty_cfg,
+            base_url=self.base_url,
+        )
+        self.assertEqual(full["status"], "completed")
+        self.assertEqual(full["blocklist_excluded_count"], 1)
+        self.assertEqual(full["sites_screened_count"], 2)
+        self.assertEqual(full["parcels_resolved_count"], 2)
+        self.assertEqual(full["principals_resolved_count"], 1)
+        self.assertEqual(full["project"]["project_id"], UUID_PROJECT)
+        self.assertAlmostEqual(full["spent_usd"], 0.20, places=4)
+        md_text = brief_md.read_text(encoding="utf-8")
+        self.assertIn("USGS 242m", md_text)
+        self.assertIn("Elena Morales", md_text)
+        self.assertIn("Transparent Itemized Plain-USD Spend Summary", md_text)
+
+        tight = run_founder_succession_site_screener(
+            state="OH",
+            limit=2,
+            max_spend_usd=0.04,
+            api_key="dp_test",
+            base_url=self.base_url,
+        )
+        self.assertTrue(tight["budget_halted"])
+        self.assertLessEqual(tight["spent_usd"], 0.04)
 
 
 if __name__ == "__main__":
