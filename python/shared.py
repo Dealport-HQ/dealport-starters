@@ -94,8 +94,17 @@ def resolve_credentials(
     env: dict[str, str] | None = None,
 ) -> tuple[str, str]:
     active_env = env if env is not None else os.environ
-    resolved_key = (api_key or active_env.get("DP_API_KEY", "")).strip()
-    resolved_url = (base_url or active_env.get("DP_API_URL", DEFAULT_BASE_URL)).strip().rstrip("/")
+    resolved_key = (
+        api_key
+        or active_env.get("DP_API_KEY", "")
+        or active_env.get("DEALPORT_API_KEY", "")
+    ).strip()
+    resolved_url = (
+        base_url
+        or active_env.get("DP_API_URL")
+        or active_env.get("DEALPORT_API_URL")
+        or DEFAULT_BASE_URL
+    ).strip().rstrip("/")
 
     cfg_root = Path(config_dir or active_env.get("DP_CONFIG_DIR") or (Path.home() / ".config" / "dealport"))
     cred_path = cfg_root / "credentials.json"
@@ -306,6 +315,13 @@ class DealportMiniClient:
 
         result = envelope.get("result", {})
         content = result.get("content")
+        if isinstance(result, dict) and result.get("isError"):
+            err_msg = (
+                sanitize_ascii_dashes(str(content[0].get("text")))
+                if isinstance(content, list) and content and content[0].get("text")
+                else "MCP tool error"
+            )
+            raise DealportHttpError(400, err_msg, code="mcp_tool_error", payload=result)
         if isinstance(content, list) and content:
             first_text = content[0].get("text")
             if isinstance(first_text, str):
@@ -445,7 +461,22 @@ class DealportMiniClient:
 
     def preview_companies(self, **filters: Any) -> dict[str, Any]:
         clean = {k: v for k, v in filters.items() if v is not None and v != [] and v != ""}
-        return self.request("/api/v1/companies/preview", method="POST", body=clean)
+        return sanitize_dealport_payload(self.request("/api/v1/companies/preview", method="POST", body=clean))
+
+    def preview_companies_get(self, **filters: Any) -> dict[str, Any]:
+        qs: dict[str, str] = {}
+        for k, v in filters.items():
+            if v is None or v == "" or v == []:
+                continue
+            if isinstance(v, bool):
+                if v:
+                    qs[k] = "1"
+            elif isinstance(v, list):
+                qs[k] = ",".join(str(x) for x in v)
+            else:
+                qs[k] = str(v)
+        query = urllib.parse.urlencode(qs)
+        return sanitize_dealport_payload(self.request(f"/api/v1/companies/preview{f'?{query}' if query else ''}"))
 
     def list_blocklist(self) -> dict[str, Any]:
         return self.request("/api/v1/blocklist")
@@ -463,11 +494,13 @@ class DealportMiniClient:
             else:
                 qs[k] = str(v)
         query = urllib.parse.urlencode(qs)
-        return self.request(f"/api/v1/companies{f'?{query}' if query else ''}")
+        return sanitize_dealport_payload(self.request(f"/api/v1/companies{f'?{query}' if query else ''}"))
 
     def get_record(self, record_id: str, *, include_site: bool = False) -> dict[str, Any]:
         suffix = "?include_site=1" if include_site else ""
-        return self.request(f"/api/v1/records/{urllib.parse.quote(str(record_id), safe='')}{suffix}")
+        return sanitize_dealport_payload(
+            self.request(f"/api/v1/records/{urllib.parse.quote(str(record_id), safe='')}{suffix}")
+        )
 
     def fetch_company_pages(self, company_ids: list[str], paths: list[str] | None = None) -> dict[str, Any]:
         return self.request(

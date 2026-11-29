@@ -3,9 +3,10 @@
 [![CI](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml/badge.svg)](https://github.com/Dealport-HQ/dealport-starters/actions/workflows/ci.yml)
 [![Open Notebook 01 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/01_market_sizing_and_llc_unmasking.ipynb)
 [![Open Notebook 02 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/02_smb_rl_data_licensing_sourcing.ipynb)
+[![Open Notebook 03 In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/03_founder_succession_and_facility_screening.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-Official open-source **Dealport** V4 (`v0.1.7`, **`47` MCP tools**) origination starter kits: **1-Click Google Colab & Jupyter Notebooks** (`notebooks/`), **5 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
+Official open-source **Dealport** V4 (`v0.1.7`, **`47` MCP tools**) origination starter kits: **1-Click Google Colab & Jupyter Notebooks** (`notebooks/`), **6 Production-Ready Origination Starter Kits** for **Node.js 20+** (`dealport@^0.1.5` + Streamable HTTP MCP), **Zero-Dependency Python 3.10+ Multi-Agent Frameworks** (`python/` - OpenAI, Anthropic, LangChain, CrewAI), and **Serverless GitHub Actions**.
 
 **[Dealport](https://dealport.com)** is the SMB knowledge layer for agents and humans: **28M+ US private companies**, **160M+ US property parcels**, commercial buildings, primary LMM public filings, and the verified human principals behind them, with primary public-filing citations (`filed`, `observed`, `estimate`).
 
@@ -27,10 +28,11 @@ Run live `$0.00` keyless US market sizing and LMM public-filing discovery in `< 
 | --- | --- | --- | --- |
 | **[`01_market_sizing_and_llc_unmasking.ipynb`](./notebooks/01_market_sizing_and_llc_unmasking.ipynb)** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/01_market_sizing_and_llc_unmasking.ipynb) | Sizes multi-state US private-company buy-boxes (`preview_companies`) and LMM public filings (`preview_market_records`) across NAICS codes and states in `< 2s`. | `list_blocklist` (`$0.00`), 50-state parcel deed lookup (`lookup_property`, `$0.03`/parcel), SOS LLC unmasking (`resolve_llc_owner`, `$0.09` verified hit / `$0.00` miss), and `DealportClient` SDK quickstart. |
 | **[`02_smb_rl_data_licensing_sourcing.ipynb`](./notebooks/02_smb_rl_data_licensing_sourcing.ipynb)** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/02_smb_rl_data_licensing_sourcing.ipynb) | Sizes 5 physical-world RL & robotics dataset verticals across all 50 US states (`15-150` employee independent operators: CNC/CAD-CAM shops, testing labs, A&E takeoff firms, diagnostic/dental practices, freight operators) + `permit`/`manifest`/`contract` filings. | Enforces `--max-spend-usd` budget guard, filters out `info@`/`sales@` role mailboxes, unmasks facility deeds + human principals (`lookup_property` + `resolve_llc_owner` + `find_owner`), and queues double-opt-in commercial outreach via **Avery** (`avery_reach_out`, `$0.02`/email). |
+| **[`03_founder_succession_and_facility_screening.ipynb`](./notebooks/03_founder_succession_and_facility_screening.ipynb)** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Dealport-HQ/dealport-starters/blob/main/notebooks/03_founder_succession_and_facility_screening.ipynb) | Sizes 20+ year independent non-franchise operators (`founded_before=2006`, `exclude_franchises=True`) across industrial corridors + live executive `hiring_signal` (`rec_hir_*`) and bankruptcy/expansion/WARN `news_signal` (`rec_nws_*`) filings. | Connects `DEALPORT_API_KEY` / `DP_API_KEY` to open cited `Record`s (`$0.01`) with `$0.00` `include_site=1` physical plant screening (USGS elevation, FEMA flood zone, EPA Superfund/LUST, Overture footprint, OpenInfraMap grid kV), 50-state `lookup_property` (`$0.03`), and `resolve_llc_owner` (`$0.09` hit / `$0.00` miss). |
 
 ---
 
-## 5 Production-Ready Origination Starter Kits
+## 6 Production-Ready Origination Starter Kits
 
 | Starter Kit | Directory & Python Entry | Origination Workflow | `$0.00` Free Gate | Opt-In Paid Steps |
 | --- | --- | --- | --- | --- |
@@ -39,6 +41,7 @@ Run live `$0.00` keyless US market sizing and LMM public-filing discovery in `< 
 | **3. Territory & CRM CSV Matcher + Cited Enricher** | [`starters/crm-csv-enricher/`](./starters/crm-csv-enricher) / [`python/crm_csv_enricher.py`](./python/crm_csv_enricher.py) | Auto-chunks any territory or CRM CSV in 250-row batches through `$0.00` `matchCompanyList`, prints exact match rate + USD quote before spending `$0.01`, checks `listBlocklist`, enriches cited revenue/headcount (`basis` + source URLs) and verified owners, writes `enriched-output.csv`, and syncs to a Dealport `Project`. | `matchCompanyList` (250 rows/batch), `listBlocklist`, `annotateCompanies` (`$0.00`) | `getRecord` (`$0.01` via `--enrich-records`), `findOwner` (`$0.09` hit / `$0.00` miss via `--enrich-owners --max-usd`) |
 | **4. HMAC-Signed Project Watch Receiver + Alert Router** | [`starters/04-watch-webhook-slack-hubspot/`](./starters/04-watch-webhook-slack-hubspot) | Zero-dependency Node 20+ / Vercel / Cloudflare Workers / AWS Lambda receiver verifying `X-Dealport-Signature` (`HMAC-SHA256` constant-time), deduplicating deliveries, and routing 7-day cited leadership/license/filing changes into **Slack Block Kit** cards + optional **HubSpot CRM Timeline Notes** (plus `$0.00` `--poll-days 7` pull mode). | Webhook registration, `whatChanged` 7-day diffs, local `--simulate` (`$0.00`) | Optional `watchCompanies` monitoring (`$0.05`/company/month) |
 | **5. LLC, 50-State Parcel & LMM Filings Unmasker** | [`starters/05-llc-parcel-and-filings-unmasker/`](./starters/05-llc-parcel-and-filings-unmasker) / [`python/05_llc_parcel_unmasker.py`](./python/05_llc_parcel_unmasker.py) | Sizes LMM primary filings (`preview_market_records` across `contract`, `manifest`, `permit`, `filing`, `tax_document`) + companies for `$0.00` keyless, pulls cited filings (`search_market_records`) + 50-state county deeds (`lookup_property`), unmasks LLCs to human principals (`resolve_llc_owner`), checks warm social/alumni paths (`find_connection`), and syncs to a Dealport `Project` (`create_project` + `add_to_project` + `annotate_companies`) with a cited **Origination Brief**. | Keyless MCP `preview_market_records` + `preview_companies`, `list_blocklist`, `create_project`, `add_to_project`, `annotate_companies` (`$0.00`) | `search_market_records` (`$0.01`/record), `lookup_property` (`$0.03`/parcel), `resolve_llc_owner` (`$0.09` hit / `$0.00` miss), `find_connection` (`$0.02` hit / `$0.00` miss via `--max-spend-usd`) |
+| **6. 20+ Year Founder Succession & Facility Site Screener** | [`starters/06-founder-succession-and-site-screener/`](./starters/06-founder-succession-and-site-screener) / [`python/06_founder_succession_site_screener.py`](./python/06_founder_succession_site_screener.py) | 4-stage succession & physical-plant pipeline: sizes 20+ year non-franchise operators (`founded_before=2006`, `exclude_franchises=true`), surfaces live `hiring_signal` (`rec_hir_*`) & `news_signal` (`rec_nws_*`) catalyst filings, screens physical plant sites via `$0.00` `include_site=1` (USGS elevation, FEMA flood zone, EPA Superfund/Brownfield/LUST, Overture footprint, OpenInfraMap substation kV) + 50-state deeds (`lookup_property`), resolves verified founders/LLC principals (`resolve_llc_owner` / `find_owner`), and emits a cited `Project` brief with itemized USD cost. | Keyless `preview_companies` (`founded_before`, `exclude_franchises`), `preview_market_records` (`hiring_signal`, `news_signal`), `include_site=1` screening, `list_blocklist`, `Project` sync (`$0.00`) | `search_companies` / `get_record?include_site=1` (`$0.01` `Record`, `$0.00` site intel), `lookup_property` (`$0.03`/parcel), `resolve_llc_owner` / `find_owner` (`$0.09` hit / `$0.00` miss via `--max-spend-usd`) |
 
 Plus the **[Python 3.10+ Multi-Agent Suite (`python/`)](./python)** providing guarded tool adapters (`GuardedToolDispatcher`) for **OpenAI**, **Anthropic**, **LangChain / LangGraph**, and **CrewAI**, alongside `python/weekly_buybox_radar.py`.
 
@@ -52,6 +55,10 @@ Run live market sizing and LMM public-filing discovery against `https://app.deal
 git clone https://github.com/Dealport-HQ/dealport-starters.git
 cd dealport-starters
 npm install
+
+# Starter 6: Live $0.00 keyless 20+ yr non-franchise succession sizing + hiring/news catalyst signals (Node 20+ & Python 3.10+)
+npm run starter:succession -- --demo --state OH --query "precision machining"
+python3 python/06_founder_succession_site_screener.py --demo --state OH --query "precision machining"
 
 # Starter 5: Live $0.00 keyless LMM filings, contracts, manifests & permits preview (Node 20+ & Python 3.10+)
 npm run starter:unmask -- --preview --state OH
@@ -152,6 +159,16 @@ npm run starter:unmask -- \
   --project "Ohio LMM Contracts & Industrial Parcels" \
   --max-spend-usd 0.85 \
   --out-md unmasker-brief.md
+
+# Starter 6: Screen 20+ yr non-franchise succession targets ($0.01 Record + $0.00 include_site=1), 50-state deeds ($0.03), and founders ($0.09 hit)
+npm run starter:succession -- \
+  --state OH \
+  --query "precision machining" \
+  --founded-before 2006 \
+  --limit 3 \
+  --project "Ohio 20+ Yr Machining Succession" \
+  --max-spend-usd 0.42 \
+  --out-md succession-brief.md
 ```
 
 ---

@@ -30,6 +30,13 @@ import {
   DEFAULT_SAMPLE_PARCELS_CSV,
   runLlcParcelFilingsUnmasker,
 } from '../starters/05-llc-parcel-and-filings-unmasker/index.mjs';
+import {
+  DEFAULT_SAMPLE_SITES_CSV,
+  isRoleMailbox,
+  resolveSuccessionQueryFilters,
+  runFounderSuccessionSiteScreener,
+  summarizeSiteIntelligence,
+} from '../starters/06-founder-succession-and-site-screener/index.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -293,47 +300,87 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         return send(200, { status: 'ready', service: 'web', environment: 'test' });
       }
 
-      // Streamable HTTP MCP endpoint supporting `tools/list` and keyless `tools/call` (`preview_companies`, `preview_market_records`)
+      // Streamable HTTP MCP endpoint supporting `tools/list` and keyless `tools/call` (`preview_companies`, `preview_market_records`, `get_record`)
       if (url.pathname === '/api/mcp' && req.method === 'POST') {
         if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'preview_market_records') {
           const args = parsedBody?.params?.arguments || {};
+          const isHiring = args.record_type === 'hiring_signal';
+          const isNews = args.record_type === 'news_signal';
+          const payloadObj = isHiring
+            ? {
+                total_matching: 11,
+                total_matching_more: false,
+                by_record_type: { hiring_signal: 11 },
+                sample: [
+                  {
+                    id: 'rec_hir_oh_001',
+                    record_type: 'hiring_signal',
+                    subtype: 'executive_succession_hire',
+                    entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+                    city: 'Columbus',
+                    state: args.state || 'OH',
+                    filed_on: '2026-11-20',
+                    title: 'CFO & VP Operations Succession Search - BUCKEYE CLIMATE CONTROL LLC',
+                    amount_band_usd: null,
+                    linked_company_id: UUID_BUCKEYE,
+                  },
+                ],
+                cost_usd: 0,
+              }
+            : isNews
+              ? {
+                  total_matching: 205,
+                  total_matching_more: false,
+                  by_record_type: { news_signal: 205 },
+                  sample: [
+                    {
+                      id: 'rec_nws_oh_001',
+                      record_type: 'news_signal',
+                      subtype: 'eda_expansion_announcement',
+                      entity_name: 'GENT MACHINE CO',
+                      city: 'Cleveland',
+                      state: args.state || 'OH',
+                      filed_on: '2026-11-22',
+                      title: '48,000 Sqft Precision Machining Plant Modernization - GENT MACHINE CO',
+                      amount_band_usd: '$2.5M-$5M',
+                      linked_company_id: UUID_BUCKEYE,
+                    },
+                  ],
+                  cost_usd: 0,
+                }
+              : {
+                  total_matching: 152,
+                  total_matching_more: false,
+                  by_record_type: {
+                    contract: 46,
+                    manifest: 54,
+                    permit: 14,
+                    filing: 28,
+                    tax_document: 5,
+                    company_record: 4,
+                    company_document: 1,
+                  },
+                  sample: [
+                    {
+                      id: 'rec_con_oh_001',
+                      record_type: args.record_type || 'contract',
+                      subtype: 'federal_prime_contract',
+                      entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+                      city: 'Columbus',
+                      state: args.state || 'OH',
+                      filed_on: '2026-11-01',
+                      title: 'Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC (VA Medical Center)',
+                      amount_band_usd: '$500K-$2.5M',
+                      linked_company_id: UUID_BUCKEYE,
+                    },
+                  ],
+                  cost_usd: 0,
+                };
           const ssePayload = {
             jsonrpc: '2.0',
             id: parsedBody?.id ?? 1,
             result: {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({
-                    total_matching: 152,
-                    total_matching_more: false,
-                    by_record_type: {
-                      contract: 46,
-                      manifest: 54,
-                      permit: 14,
-                      filing: 28,
-                      tax_document: 5,
-                      company_record: 4,
-                      company_document: 1,
-                    },
-                    sample: [
-                      {
-                        id: 'rec_con_oh_001',
-                        record_type: args.record_type || 'contract',
-                        subtype: 'federal_prime_contract',
-                        entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
-                        city: 'Columbus',
-                        state: args.state || 'OH',
-                        filed_on: '2026-11-01',
-                        title: 'Federal Contract 36C25027N0143 - BUCKEYE CLIMATE CONTROL LLC (VA Medical Center)',
-                        amount_band_usd: '$500K-$2.5M',
-                        linked_company_id: UUID_BUCKEYE,
-                      },
-                    ],
-                    cost_usd: 0,
-                  }),
-                },
-              ],
+              content: [{ type: 'text', text: JSON.stringify(payloadObj) }],
             },
           };
           res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
@@ -343,6 +390,7 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
 
         if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'preview_companies') {
           const args = parsedBody?.params?.arguments || {};
+          const isSuccession = args.founded_before !== undefined && args.founded_before !== null;
           const ssePayload = {
             jsonrpc: '2.0',
             id: parsedBody?.id ?? 1,
@@ -351,8 +399,8 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
                 {
                   type: 'text',
                   text: JSON.stringify({
-                    matching_count: 4156,
-                    tam_gate_passed: true,
+                    matching_count: isSuccession ? 10 : 4156,
+                    tam_gate_passed: !isSuccession,
                     sample: [
                       {
                         id: UUID_BUCKEYE,
@@ -375,6 +423,65 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
           return;
         }
 
+        if (parsedBody?.method === 'tools/call' && parsedBody?.params?.name === 'get_record') {
+          const mcpAuth = req.headers.authorization || '';
+          if (!mcpAuth.startsWith('Bearer dp_')) {
+            return send(401, { error: 'unauthorized', message: 'Missing Bearer dp_ token' });
+          }
+          const args = parsedBody?.params?.arguments || {};
+          const ssePayload = {
+            jsonrpc: '2.0',
+            id: parsedBody?.id ?? 1,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    record: {
+                      id: args.id || UUID_BUCKEYE,
+                      kind: 'company',
+                      name: 'Buckeye Climate Control LLC',
+                      website: 'https://buckeyeclimate.example.com',
+                      address: { street: '500 W Broad St', city: 'Columbus', state: 'OH', zip: '43215' },
+                      sources: [{ name: 'Ohio SOS', url: 'https://businesssearch.ohiosos.gov/example-1001' }],
+                      ...(args.include_site
+                        ? {
+                            site_intelligence: {
+                              scope: 'point_measurement',
+                              elevation_m: 242,
+                              facility_footprint_sqft: 48000,
+                              building_height_m: 9.4,
+                              building_floors: 1,
+                              building_class: 'industrial',
+                              in_floodplain: false,
+                              flood_zone: 'X',
+                              nearest_substation_m: 620,
+                              nearest_substation_kv: 138,
+                              water_service: true,
+                              sewer_service: true,
+                              in_opportunity_zone: false,
+                              nearest_superfund_m: 3400,
+                              nearest_brownfield_m: 1850,
+                              open_lust_1km_count: 0,
+                              measurements: {
+                                usgs_elevation_m: { value: 242, unit: 'm', status: 'ok', source_url: 'https://epqs.nationalmap.gov/v1/json' },
+                                nfhl_flood_zone: { value: 'X', unit: null, status: 'ok', source_url: 'https://hazards.fema.gov/gis/nfhl/rest/services' },
+                              },
+                            },
+                          }
+                        : {}),
+                    },
+                    cost_usd: 0.01,
+                  }),
+                },
+              ],
+            },
+          };
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+          res.end(`event: message\ndata: ${JSON.stringify(ssePayload)}\n\n`);
+          return;
+        }
+
         return send(200, {
           jsonrpc: '2.0',
           id: parsedBody?.id ?? 1,
@@ -384,10 +491,12 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
               { name: 'search_companies' },
               { name: 'preview_market_records' },
               { name: 'search_market_records' },
+              { name: 'get_record' },
               { name: 'search_buildings' },
               { name: 'research_building_owners' },
               { name: 'lookup_property' },
               { name: 'resolve_llc_owner' },
+              { name: 'find_owner' },
               { name: 'find_connection' },
               { name: 'scan_followers' },
               { name: 'create_project' },
@@ -485,18 +594,24 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         });
       }
 
-      if (url.pathname === '/api/v1/companies/preview' && req.method === 'POST') {
+      if (url.pathname === '/api/v1/companies/preview' && (req.method === 'POST' || req.method === 'GET')) {
+        const hasSuccession =
+          req.method === 'GET'
+            ? url.searchParams.has('founded_before')
+            : parsedBody?.founded_before !== undefined && parsedBody?.founded_before !== null;
+        const stateVal =
+          req.method === 'GET' ? url.searchParams.get('state') || 'OH' : parsedBody?.state || 'OH';
         return send(200, {
-          matching_count: 842,
+          matching_count: hasSuccession ? 24 : 842,
           matching_count_more: false,
           tam_gate_minimum: 750,
-          tam_gate_passed: true,
+          tam_gate_passed: !hasSuccession,
           sample: [
             {
               id: UUID_BUCKEYE,
               name: 'Buckeye Climate Control LLC',
               city: 'Columbus',
-              state: parsedBody?.state || 'OH',
+              state: stateVal,
               industry: 'Commercial HVAC contractor',
               employee_band: '38',
               revenue_band: '$6.2M (filed)',
@@ -572,6 +687,48 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
         const stateParam = url.searchParams.get('state') || 'OH';
         const recType = url.searchParams.get('record_type') || 'contract';
         if (isPreview) {
+          if (recType === 'hiring_signal') {
+            return send(200, {
+              total_matching: 11,
+              by_record_type: { hiring_signal: 11 },
+              sample: [
+                {
+                  id: 'rec_hir_oh_001',
+                  record_type: 'hiring_signal',
+                  subtype: 'executive_succession_hire',
+                  entity_name: 'BUCKEYE CLIMATE CONTROL LLC',
+                  city: 'Columbus',
+                  state: stateParam,
+                  filed_on: '2026-11-20',
+                  title: 'CFO & VP Operations Succession Search - BUCKEYE CLIMATE CONTROL LLC',
+                  linked_company_id: UUID_BUCKEYE,
+                },
+              ],
+              cost_usd: 0,
+              remaining_balance_usd: 4.9,
+            });
+          }
+          if (recType === 'news_signal') {
+            return send(200, {
+              total_matching: 205,
+              by_record_type: { news_signal: 205 },
+              sample: [
+                {
+                  id: 'rec_nws_oh_001',
+                  record_type: 'news_signal',
+                  subtype: 'eda_expansion_announcement',
+                  entity_name: 'GENT MACHINE CO',
+                  city: 'Cleveland',
+                  state: stateParam,
+                  filed_on: '2026-11-22',
+                  title: '48,000 Sqft Precision Machining Plant Modernization - GENT MACHINE CO',
+                  linked_company_id: UUID_BUCKEYE,
+                },
+              ],
+              cost_usd: 0,
+              remaining_balance_usd: 4.9,
+            });
+          }
           return send(200, {
             total_matching: 152,
             by_record_type: {
@@ -727,6 +884,55 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
 
       if (url.pathname.startsWith('/api/v1/records/') && req.method === 'GET') {
         const id = decodeURIComponent(url.pathname.slice('/api/v1/records/'.length));
+        const includeSite = url.searchParams.get('include_site') === '1';
+        const mockSiteIntel = includeSite
+          ? {
+              site_intelligence: {
+                scope: 'point_measurement',
+                elevation_m: 242,
+                facility_footprint_sqft: 48000,
+                building_height_m: 9.4,
+                building_floors: 1,
+                building_class: 'industrial',
+                in_floodplain: false,
+                flood_zone: 'X',
+                nearest_substation_m: 620,
+                nearest_substation_kv: 138,
+                water_service: true,
+                sewer_service: true,
+                in_opportunity_zone: false,
+                nearest_superfund_m: 3400,
+                nearest_brownfield_m: 1850,
+                open_lust_1km_count: 0,
+                measurements: {
+                  usgs_elevation_m: {
+                    value: 242,
+                    unit: 'm',
+                    status: 'ok',
+                    source_url: 'https://epqs.nationalmap.gov/v1/json',
+                  },
+                  nfhl_flood_zone: {
+                    value: 'X',
+                    unit: null,
+                    status: 'ok',
+                    source_url: 'https://hazards.fema.gov/gis/nfhl/rest/services',
+                  },
+                  nearest_superfund_distance_m: {
+                    value: 3400,
+                    unit: 'm',
+                    status: 'ok',
+                    source_url: 'https://enviro.epa.gov/envirofacts/sems/search',
+                  },
+                  nearest_osm_substation_distance_m: {
+                    value: 620,
+                    unit: 'm',
+                    status: 'ok',
+                    source_url: 'https://openinframap.org',
+                  },
+                },
+              },
+            }
+          : {};
         if (id === UUID_RIVERFRONT) {
           return send(200, {
             data: {
@@ -736,6 +942,8 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
               summary: 'Commercial mechanical contractor serving Midwest industrial plants.',
               website: 'https://missowner.example.com',
               phone: '+15135550120',
+              address: { street: '1400 Industrial Pkwy', city: 'Cleveland', state: 'OH', zip: '44135' },
+              ...mockSiteIntel,
               facts: [
                 {
                   kind: 'revenue',
@@ -770,6 +978,8 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
             summary: 'Licensed commercial HVAC contractor with 24/7 emergency chiller, boiler, and preventative maintenance service agreements.',
             website: 'https://buckeyeclimate.example.com',
             phone: '+16145550110',
+            address: { street: '500 W Broad St', city: 'Columbus', state: 'OH', zip: '43215' },
+            ...mockSiteIntel,
             facts: [
               {
                 kind: 'revenue',
@@ -1892,10 +2102,214 @@ describe('Dealport V4 Origination Starter Kits E2E Suite', () => {
     assert.equal(pyFull.spent_usd, 0.2);
   });
 
+  it('executes Starter 6 (06-founder-succession-and-site-screener) in Node.js 20+ & Python 3.10+: founded_before=2006, exclude_franchises=true, rec_hir_* & rec_nws_* signals, $0.00 include_site=1 screening, 50-state parcels & LLC principal resolution', async () => {
+    // 0. Deterministic unit checks on sector query mapping, role-mailbox filtering & site_intelligence normalization
+    assert.deepEqual(resolveSuccessionQueryFilters('precision machining').naics, ['3327', '3335']);
+    assert.deepEqual(resolveSuccessionQueryFilters('commercial HVAC').naics, ['2382', '238']);
+    assert.equal(isRoleMailbox('info@precision-example.com'), true);
+    assert.equal(isRoleMailbox('sales@precision-example.com'), true);
+    assert.equal(isRoleMailbox('emorales@broadstreet.example.com'), false);
+    const normSite = summarizeSiteIntelligence({
+      elevation_m: 242,
+      facility_footprint_sqft: 48000,
+      flood_zone: 'X',
+      in_floodplain: false,
+      nearest_superfund_m: 3400,
+      open_lust_1km_count: 0,
+      nearest_substation_m: 620,
+      nearest_substation_kv: 138,
+      measurements: {
+        usgs_elevation_m: { value: 242, status: 'ok', source_url: 'https://epqs.nationalmap.gov/v1/json' },
+      },
+    });
+    assert.equal(normSite.available, true);
+    assert.equal(normSite.elevation_ft, 794);
+    assert.equal(normSite.environmental_flag, 'clear');
+    assert.match(normSite.summary_line, /48,000 sqft footprint/);
+    assert.match(normSite.summary_line, /USGS 242m/);
+    assert.match(normSite.summary_line, /FEMA X/);
+    assert.match(normSite.summary_line, /Substation 0\.6km \(138kV\)/);
+
+    // 1. Keyless $0.00 `--demo` in Node CLI and Python CLI (zero API key)
+    recordedRequests = [];
+    const emptyCfg = join(tempDir, 'starter06-no-creds');
+    const keylessEnv = { PATH: process.env.PATH, DP_API_URL: baseUrl, DP_CONFIG_DIR: emptyCfg };
+
+    const { stdout: nodeDemoOut } = await execFileAsync(
+      process.execPath,
+      [
+        join(REPO_ROOT, 'starters/06-founder-succession-and-site-screener/index.mjs'),
+        '--demo',
+        '--state',
+        'OH',
+        '--query',
+        'precision machining',
+        '--founded-before',
+        '2006',
+        '--json',
+      ],
+      { env: keylessEnv }
+    );
+    const nodeDemo = JSON.parse(nodeDemoOut);
+    assert.equal(nodeDemo.status, 'preview_only');
+    assert.equal(nodeDemo.keyless, true);
+    assert.equal(nodeDemo.spent_usd, 0);
+    assert.equal(nodeDemo.stage1_succession_sizing.companies_matching, 10);
+    assert.equal(nodeDemo.stage1_succession_sizing.founded_before, 2006);
+    assert.equal(nodeDemo.stage1_succession_sizing.exclude_franchises, true);
+    assert.equal(nodeDemo.stage2_open_web_signals.hiring_signals_matching, 11);
+    assert.equal(nodeDemo.stage2_open_web_signals.news_signals_matching, 205);
+    assert.equal(nodeDemo.stage2_open_web_signals.sample_hiring_signals[0].id, 'rec_hir_oh_001');
+    assert.equal(nodeDemo.stage2_open_web_signals.sample_news_signals[0].id, 'rec_nws_oh_001');
+
+    const { stdout: pyDemoOut } = await execFileAsync(
+      'python3',
+      [
+        join(REPO_ROOT, 'python/06_founder_succession_site_screener.py'),
+        '--demo',
+        '--state',
+        'OH',
+        '--query',
+        'precision machining',
+        '--json',
+      ],
+      { env: keylessEnv }
+    );
+    const pyDemo06 = JSON.parse(pyDemoOut);
+    assert.equal(pyDemo06.status, 'preview_only');
+    assert.equal(pyDemo06.keyless, true);
+    assert.equal(pyDemo06.spent_usd, 0);
+    assert.equal(pyDemo06.stage1_succession_sizing.companies_matching, 10);
+    assert.equal(pyDemo06.stage2_open_web_signals.hiring_signals_matching, 11);
+    assert.equal(pyDemo06.stage2_open_web_signals.news_signals_matching, 205);
+
+    // 2. Paid mode without --max-spend-usd fails closed before making network requests
+    recordedRequests = [];
+    await assert.rejects(
+      () =>
+        runFounderSuccessionSiteScreener({
+          apiKey: 'dp_test_06',
+          baseUrl,
+          state: 'OH',
+        }),
+      /Explicit --max-spend-usd <cap> is required/
+    );
+    assert.equal(recordedRequests.length, 0);
+
+    // 3. Full 4-stage authenticated Node run using DEALPORT_API_KEY env var (`?include_site=1` + 50-state parcel + LLC unmask + Project sync)
+    recordedRequests = [];
+    const md06Path = join(tempDir, 'starter06-brief.md');
+    const json06Path = join(tempDir, 'starter06-brief.json');
+    const full06 = await runFounderSuccessionSiteScreener({
+      env: { DEALPORT_API_KEY: 'dp_test_env_06', DP_API_URL: baseUrl, DP_CONFIG_DIR: emptyCfg },
+      baseUrl,
+      state: 'OH',
+      query: 'commercial HVAC',
+      foundedBefore: 2006,
+      excludeFranchises: true,
+      limit: 3,
+      sites: [{ address: '99999 Nonexistent Way', city: 'Columbus', state: 'OH' }],
+      projectName: 'Ohio 20+ Yr Succession & Facility Screen',
+      maxSpendUsd: 0.65,
+      outMdPath: md06Path,
+      outJsonPath: json06Path,
+    });
+
+    assert.equal(full06.status, 'completed');
+    assert.equal(full06.stage1_succession_sizing.companies_matching, 24);
+    assert.equal(full06.blocklist_excluded_count, 1, 'Blocklisted company must be skipped before Record read');
+    assert.equal(full06.sites_screened_count, 2, '2 non-blocklisted companies screened via ?include_site=1 ($0.00 site intel)');
+    assert.equal(full06.parcels_resolved_count, 2, '2 parcel hits + 1 nonexistent parcel miss ($0.00)');
+    assert.equal(full06.principals_resolved_count, 1, 'Broad Street LLC hit ($0.09) + Dallas LLC miss ($0.00) + Riverfront find_owner miss ($0.00)');
+    assert.equal(full06.project.project_id, UUID_PROJECT);
+    assert.equal(full06.project.companies_added, 2);
+    assert.equal(full06.project.parcels_added, 2);
+    // Spend: 0.03 (search_companies 3 rows) + 0.02 (2 get_record?include_site=1) + 0.06 (2 parcel hits, 1 miss) + 0.09 (1 LLC hit, 1 LLC miss, 1 find_owner miss) = 0.20
+    assert.equal(full06.spent_usd, 0.2);
+
+    const includeSiteReq = recordedRequests.find(
+      (r) => r.pathname === `/api/v1/records/${UUID_BUCKEYE}` && r.query.include_site === '1'
+    );
+    assert.ok(includeSiteReq, 'Expected GET /api/v1/records/{id}?include_site=1 request');
+    const previewGetReq = recordedRequests.find(
+      (r) =>
+        r.pathname === '/api/v1/companies/preview' &&
+        r.method === 'GET' &&
+        r.query.founded_before === '2006' &&
+        r.query.exclude_franchises === '1'
+    );
+    assert.ok(previewGetReq, 'Expected GET /api/v1/companies/preview with founded_before=2006 & exclude_franchises=1');
+
+    const savedMd06 = readFileSync(md06Path, 'utf8');
+    assert.match(savedMd06, /USGS 242m/);
+    assert.match(savedMd06, /FEMA X/);
+    assert.match(savedMd06, /Elena Morales/);
+    assert.match(savedMd06, /Transparent Itemized Plain-USD Spend Summary/);
+    assert.equal(JSON.parse(readFileSync(json06Path, 'utf8')).spent_usd, 0.2);
+    assert.ok(existsSync(DEFAULT_SAMPLE_SITES_CSV));
+
+    // 4. MCP `viaMcp: true` (`get_record` with `include_site: true`) & tight `--max-spend-usd 0.04` budget halt
+    const mcpSiteRun = await runFounderSuccessionSiteScreener({
+      apiKey: 'dp_test_06_mcp',
+      baseUrl,
+      state: 'OH',
+      companyIds: [UUID_BUCKEYE],
+      skipCompanySearch: true,
+      viaMcp: true,
+      maxSpendUsd: 0.2,
+    });
+    assert.equal(mcpSiteRun.sites_screened_count, 1);
+    assert.equal(mcpSiteRun.candidates[0].site_screening.flood_zone, 'X');
+
+    const tight06 = await runFounderSuccessionSiteScreener({
+      apiKey: 'dp_test_06_tight',
+      baseUrl,
+      state: 'OH',
+      limit: 2,
+      maxSpendUsd: 0.04,
+    });
+    assert.equal(tight06.budget_halted, true);
+    assert.ok(tight06.spent_usd <= 0.04);
+
+    // 5. Python CLI full authenticated Starter 06 run via DEALPORT_API_KEY env var
+    const pyMd06 = join(tempDir, 'py-starter06.md');
+    const { stdout: pyFull06Out } = await execFileAsync(
+      'python3',
+      [
+        join(REPO_ROOT, 'starters/06-founder-succession-and-site-screener/founder_succession_screener.py'),
+        '--state',
+        'OH',
+        '--query',
+        'commercial HVAC',
+        '--founded-before',
+        '2006',
+        '--limit',
+        '3',
+        '--project',
+        'Python Ohio Succession',
+        '--max-spend-usd',
+        '0.65',
+        '--out-md',
+        pyMd06,
+        '--base-url',
+        baseUrl,
+        '--json',
+      ],
+      { env: { ...process.env, DEALPORT_API_KEY: 'dp_test_py_06', DP_API_KEY: '', DP_API_URL: baseUrl } }
+    );
+    const pyFull06 = JSON.parse(pyFull06Out);
+    assert.equal(pyFull06.status, 'completed');
+    assert.equal(pyFull06.sites_screened_count, 2);
+    assert.equal(pyFull06.parcels_resolved_count, 2);
+    assert.equal(pyFull06.principals_resolved_count, 1);
+    assert.equal(pyFull06.spent_usd, 0.2);
+  });
+
   it('validates notebooks/*.ipynb nbformat v4 JSON schema, Open in Colab badges, pre-executed live outputs, and Python AST syntax', async () => {
     const expectedNotebooks = [
       '01_market_sizing_and_llc_unmasking.ipynb',
       '02_smb_rl_data_licensing_sourcing.ipynb',
+      '03_founder_succession_and_facility_screening.ipynb',
     ];
     const readmeText = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
 

@@ -39,12 +39,16 @@ jobs:
       - name: Run Python multi-agent E2E suite
         run: python3 -m unittest -v
 
-      - name: Verify live keyless Starter 05 LMM filings preview ($0.00)
+      - name: Verify live keyless Starter 05 LMM filings & Starter 06 succession previews ($0.00)
         run: |
           node starters/05-llc-parcel-and-filings-unmasker/index.mjs --preview --state OH --json > /tmp/starter05-node.json
           python3 -c 'import json; d = json.load(open("/tmp/starter05-node.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["signal_discovery"]["market_records_matching"] > 0'
           python3 python/05_llc_parcel_unmasker.py --preview --state OH --json > /tmp/starter05-py.json
           python3 -c 'import json; d = json.load(open("/tmp/starter05-py.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["signal_discovery"]["market_records_matching"] > 0'
+          node starters/06-founder-succession-and-site-screener/index.mjs --demo --state OH --query "precision machining" --json > /tmp/starter06-node.json
+          python3 -c 'import json; d = json.load(open("/tmp/starter06-node.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["stage1_succession_sizing"]["companies_matching"] > 0 and d["stage2_open_web_signals"]["hiring_signals_matching"] > 0 and d["stage2_open_web_signals"]["news_signals_matching"] > 0'
+          python3 python/06_founder_succession_site_screener.py --demo --state OH --query "precision machining" --json > /tmp/starter06-py.json
+          python3 -c 'import json; d = json.load(open("/tmp/starter06-py.json")); assert d["status"] == "preview_only" and d["spent_usd"] == 0 and d["stage1_succession_sizing"]["companies_matching"] > 0 and d["stage2_open_web_signals"]["hiring_signals_matching"] > 0 and d["stage2_open_web_signals"]["news_signals_matching"] > 0'
 
       - name: Check formatting & whitespace
         run: git diff --check
